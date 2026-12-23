@@ -1,0 +1,733 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Persistent Brain Challenge player profile and progression stats synced per Google account.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this profile."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional player email address."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional HTTPS Google profile avatar URL."
+        },
+        "highestRoundScore": {
+          "type": "integer",
+          "description": "Highest single-round score achieved."
+        },
+        "totalScore": {
+          "type": "integer",
+          "description": "Cumulative score across all completed rounds."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Cumulative experience points earned across completed rounds."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Current player level derived from XP."
+        },
+        "completedRounds": {
+          "type": "integer",
+          "description": "Total completed 10-question rounds."
+        },
+        "currentRoundNumber": {
+          "type": "integer",
+          "description": "Current unlocked round number (starts at 1)."
+        },
+        "totalCorrect": {
+          "type": "integer",
+          "description": "Cumulative correct answers."
+        },
+        "totalWrong": {
+          "type": "integer",
+          "description": "Cumulative wrong/timed-out answers."
+        },
+        "bestStreak": {
+          "type": "integer",
+          "description": "Longest consecutive correct answer streak."
+        },
+        "bestGlobalRank": {
+          "type": "integer",
+          "description": "Best global leaderboard ranking achieved (0 if unranked)."
+        },
+        "unlockedBadgeIds": {
+          "type": "array",
+          "description": "List of unlocked achievement badge IDs synced across devices."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when profile was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "highestRoundScore",
+        "totalScore",
+        "completedRounds",
+        "currentRoundNumber",
+        "totalCorrect",
+        "totalWrong",
+        "bestStreak",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuestionHistoryBucket": {
+      "title": "QuestionHistoryBucket",
+      "description": "Bounded bucket (up to 500 IDs) storing permanently shown and answered question IDs so questions never repeat.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this history bucket."
+        },
+        "bucketIndex": {
+          "type": "integer",
+          "description": "Bucket index (questionId / 500)."
+        },
+        "questionIds": {
+          "type": "array",
+          "description": "Unique integer IDs of questions shown to this player in this bucket."
+        },
+        "answeredIds": {
+          "type": "array",
+          "description": "Unique integer IDs of questions answered by this player in this bucket."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) on last update."
+        }
+      },
+      "required": [
+        "userId",
+        "bucketIndex",
+        "questionIds",
+        "answeredIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActiveRoundState": {
+      "title": "ActiveRoundState",
+      "description": "Unfinished 10-question round checkpoint allowing cross-device/relaunch resumption.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID."
+        },
+        "submissionId": {
+          "type": "string",
+          "description": "Unique deterministic round session ID used to prevent duplicate round submissions."
+        },
+        "roundNumber": {
+          "type": "integer",
+          "description": "Active round number."
+        },
+        "questionIds": {
+          "type": "array",
+          "description": "Ordered list of 10 question IDs in this round."
+        },
+        "currentIndex": {
+          "type": "integer",
+          "description": "Zero-based index of the current question (0..9)."
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Correct answers so far in this round."
+        },
+        "wrongCount": {
+          "type": "integer",
+          "description": "Wrong answers so far in this round."
+        },
+        "roundScore": {
+          "type": "integer",
+          "description": "Score accumulated so far in this round."
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Current answer streak inside this round."
+        },
+        "maxRoundStreak": {
+          "type": "integer",
+          "description": "Max streak inside this round."
+        },
+        "startedAtMs": {
+          "type": "integer",
+          "description": "Epoch timestamp in milliseconds when the active round began."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when round started."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) on last checkpoint."
+        }
+      },
+      "required": [
+        "userId",
+        "roundNumber",
+        "questionIds",
+        "currentIndex",
+        "correctCount",
+        "wrongCount",
+        "roundScore",
+        "currentStreak",
+        "maxRoundStreak",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CompletedRound": {
+      "title": "CompletedRound",
+      "description": "Ledger entry for a completed 10-question round.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID."
+        },
+        "roundNumber": {
+          "type": "integer",
+          "description": "Completed round number."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Total points earned in the round."
+        },
+        "xpEarned": {
+          "type": "integer",
+          "description": "Experience points earned in the round."
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "Completion time in milliseconds."
+        },
+        "submissionId": {
+          "type": "string",
+          "description": "Unique ID of the round submission."
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Correct answers out of 10."
+        },
+        "wrongCount": {
+          "type": "integer",
+          "description": "Wrong/timed-out answers out of 10."
+        },
+        "maxStreak": {
+          "type": "integer",
+          "description": "Best streak in the round."
+        },
+        "difficultyLevel": {
+          "type": "integer",
+          "description": "Difficulty level of the round."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when completed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "roundNumber",
+        "score",
+        "correctCount",
+        "wrongCount",
+        "maxStreak",
+        "difficultyLevel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoundSubmission": {
+      "title": "RoundSubmission",
+      "description": "Write-once submission receipt preventing duplicate leaderboard awards for the same game round.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID."
+        },
+        "submissionId": {
+          "type": "string",
+          "description": "Unique round session ID matching the document ID."
+        },
+        "roundNumber": {
+          "type": "integer",
+          "description": "Round number completed."
+        },
+        "playMode": {
+          "type": "string",
+          "description": "Play mode identifier (STANDARD, CATEGORY, DAILY)."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Bounded points awarded for this round."
+        },
+        "xpEarned": {
+          "type": "integer",
+          "description": "Bounded XP awarded for this round."
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Correct answers (0..10)."
+        },
+        "wrongCount": {
+          "type": "integer",
+          "description": "Wrong/timed-out answers (0..10)."
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "Round duration in milliseconds (1000..3600000)."
+        },
+        "weekKey": {
+          "type": "string",
+          "description": "ISO week period key (weekly_YYYY_Www)."
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Calendar month period key (monthly_YYYY_MM)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when submission was recorded."
+        }
+      },
+      "required": [
+        "userId",
+        "submissionId",
+        "roundNumber",
+        "playMode",
+        "score",
+        "xpEarned",
+        "correctCount",
+        "wrongCount",
+        "durationMs",
+        "weekKey",
+        "monthKey",
+        "createdAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Global, weekly, or monthly leaderboard entry for an authenticated player.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this leaderboard row."
+        },
+        "periodId": {
+          "type": "string",
+          "description": "Leaderboard period key (all_time, weekly_YYYY_Www, monthly_YYYY_MM)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional HTTPS Google profile avatar URL."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Accumulated points in this ranking period."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Player cumulative XP."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Player current level."
+        },
+        "completedRounds": {
+          "type": "integer",
+          "description": "Completed rounds in this period (or lifetime for all_time)."
+        },
+        "bestStreak": {
+          "type": "integer",
+          "description": "Best consecutive answer streak."
+        },
+        "badgeIds": {
+          "type": "array",
+          "description": "List of unlocked achievement badge IDs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on first entry in this period."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on last score update."
+        }
+      },
+      "required": [
+        "userId",
+        "periodId",
+        "displayName",
+        "score",
+        "xp",
+        "level",
+        "completedRounds",
+        "bestStreak",
+        "badgeIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CoinWallet": {
+      "title": "CoinWallet",
+      "description": "Separate gold coin currency wallet for a player, completely independent from leaderboard points and XP.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this wallet."
+        },
+        "balance": {
+          "type": "integer",
+          "description": "Current spendable gold coin balance (equals lifetimeEarned - lifetimeSpent)."
+        },
+        "lifetimeEarned": {
+          "type": "integer",
+          "description": "Cumulative gold coins earned from verified daily challenge rewards."
+        },
+        "lifetimeSpent": {
+          "type": "integer",
+          "description": "Cumulative gold coins spent."
+        },
+        "lastClaimDate": {
+          "type": "string",
+          "description": "Optional ISO date (YYYY-MM-DD) of the most recent verified daily coin reward claim."
+        },
+        "lastClaimRef": {
+          "type": "string",
+          "description": "Optional round claim ID (round_N) of the most recent verified normal round 2-coin reward claim."
+        },
+        "lastStreakClaimDate": {
+          "type": "string",
+          "description": "Optional ISO date (YYYY-MM-DD) of the most recent verified daily login streak coin reward claim."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when wallet was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when wallet was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "balance",
+        "lifetimeEarned",
+        "lifetimeSpent",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyCoinClaim": {
+      "title": "DailyCoinClaim",
+      "description": "Write-once receipt proving a player received the 5 gold coin daily challenge reward for a calendar day.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID."
+        },
+        "dateIso": {
+          "type": "string",
+          "description": "ISO calendar date (YYYY-MM-DD) matching the document ID."
+        },
+        "coinsAwarded": {
+          "type": "integer",
+          "description": "Strictly 5 gold coins per completed daily challenge."
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the reward was claimed."
+        }
+      },
+      "required": [
+        "userId",
+        "dateIso",
+        "coinsAwarded",
+        "claimedAt"
+      ]
+    },
+    "RoundCoinClaim": {
+      "title": "RoundCoinClaim",
+      "description": "Write-once receipt proving a player received the 2 gold coin reward for completing a normal 10-question round.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID."
+        },
+        "claimId": {
+          "type": "string",
+          "description": "Deterministic claim ID (round_N) matching the document ID."
+        },
+        "roundNumber": {
+          "type": "integer",
+          "description": "Completed normal round number (1..999999)."
+        },
+        "submissionId": {
+          "type": "string",
+          "description": "Submission session ID associated with the completed round."
+        },
+        "coinsAwarded": {
+          "type": "integer",
+          "description": "Strictly 2 gold coins per completed normal round."
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the reward was claimed."
+        }
+      },
+      "required": [
+        "userId",
+        "claimId",
+        "roundNumber",
+        "submissionId",
+        "coinsAwarded",
+        "claimedAt"
+      ]
+    },
+    "LoginStreak": {
+      "title": "LoginStreak",
+      "description": "Player consecutive daily login streak progress synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID."
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Current consecutive login streak day count."
+        },
+        "longestStreak": {
+          "type": "integer",
+          "description": "All-time longest consecutive login streak."
+        },
+        "lastClaimDate": {
+          "type": "string",
+          "description": "ISO calendar date (YYYY-MM-DD) of the last streak reward claim."
+        },
+        "lastClaimDay": {
+          "type": "integer",
+          "description": "Day slot (1..7) within the 7-day reward cycle."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when streak tracking started."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when streak was last claimed."
+        }
+      },
+      "required": [
+        "userId",
+        "currentStreak",
+        "longestStreak",
+        "lastClaimDate",
+        "lastClaimDay",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StreakCoinClaim": {
+      "title": "StreakCoinClaim",
+      "description": "Write-once receipt proving a player received their daily login streak reward for a calendar date.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID."
+        },
+        "dateIso": {
+          "type": "string",
+          "description": "ISO calendar date (YYYY-MM-DD) matching the document ID."
+        },
+        "streakDay": {
+          "type": "integer",
+          "description": "Day in the 7-day reward cycle (1..7)."
+        },
+        "coinsAwarded": {
+          "type": "integer",
+          "description": "Exact scheduled reward: 1, 2, 3, 4, 5, 6, or 15 gold coins."
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when claimed."
+        }
+      },
+      "required": [
+        "userId",
+        "dateIso",
+        "streakDay",
+        "coinsAwarded",
+        "claimedAt"
+      ]
+    },
+    "ShopPurchase": {
+      "title": "ShopPurchase",
+      "description": "Write-once gold coin shop purchase receipt verifying canonical item price.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "purchaseId": { "type": "string" },
+        "itemId": { "type": "string" },
+        "pricePaid": { "type": "integer" },
+        "quantity": { "type": "integer" },
+        "purchasedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "purchaseId", "itemId", "pricePaid", "quantity", "purchasedAt"]
+    },
+    "ShopInventory": {
+      "title": "ShopInventory",
+      "description": "Player shop inventory storing consumable power-ups, owned cosmetics, and equipped avatar/frame/title.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "hintCount": { "type": "integer" },
+        "removeTwoCount": { "type": "integer" },
+        "extraTimeCount": { "type": "integer" },
+        "ownedItemIds": { "type": "array" },
+        "equippedAvatarId": { "type": "string" },
+        "equippedFrameId": { "type": "string" },
+        "equippedTitleId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "hintCount", "removeTwoCount", "extraTimeCount", "ownedItemIds", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Player profile and progression state scoped to the authenticated Google user."
+    },
+    "/users/{userId}/question_history/{bucketId}": {
+      "schema": {
+        "$ref": "#/entities/QuestionHistoryBucket"
+      },
+      "description": "Bucketed permanent record of shown and answered question IDs for a player."
+    },
+    "/users/{userId}/active_round/{roundDocId}": {
+      "schema": {
+        "$ref": "#/entities/ActiveRoundState"
+      },
+      "description": "Current unfinished round checkpoint for a player."
+    },
+    "/users/{userId}/round_history/{roundDocId}": {
+      "schema": {
+        "$ref": "#/entities/CompletedRound"
+      },
+      "description": "Completed round ledger entries for a player."
+    },
+    "/users/{userId}/round_submissions/{submissionId}": {
+      "schema": {
+        "$ref": "#/entities/RoundSubmission"
+      },
+      "description": "Write-once submission receipt preventing duplicate score awards per round."
+    },
+    "/users/{userId}/daily_coin_claims/{dateIso}": {
+      "schema": {
+        "$ref": "#/entities/DailyCoinClaim"
+      },
+      "description": "Write-once daily challenge gold coin reward receipts (5 coins per calendar day)."
+    },
+    "/users/{userId}/round_coin_claims/{claimId}": {
+      "schema": {
+        "$ref": "#/entities/RoundCoinClaim"
+      },
+      "description": "Write-once normal round gold coin reward receipts (2 coins per completed round)."
+    },
+    "/users/{userId}/streak_coin_claims/{dateIso}": {
+      "schema": {
+        "$ref": "#/entities/StreakCoinClaim"
+      },
+      "description": "Write-once daily login streak reward receipts (Days 1-6 = 1-6 coins, Day 7 = 15 coins)."
+    },
+    "/users/{userId}/login_streak/{docId}": {
+      "schema": {
+        "$ref": "#/entities/LoginStreak"
+      },
+      "description": "Player consecutive daily login streak document (ID 'current')."
+    },
+    "/users/{userId}/shop_purchases/{purchaseId}": {
+      "schema": {
+        "$ref": "#/entities/ShopPurchase"
+      },
+      "description": "Write-once gold coin shop purchase receipts."
+    },
+    "/users/{userId}/shop_inventory/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ShopInventory"
+      },
+      "description": "Player shop inventory and equipped customization items (ID 'current')."
+    },
+    "/users/{userId}/coin_wallet/{walletId}": {
+      "schema": {
+        "$ref": "#/entities/CoinWallet"
+      },
+      "description": "Player gold coin wallet (document ID 'current'), strictly separate from leaderboard points and XP."
+    },
+    "/leaderboard_periods/{periodId}/entries/{userId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Real-time global rankings segmented by period (all_time, weekly_YYYY_Www, monthly_YYYY_MM)."
+    }
+  }
+}

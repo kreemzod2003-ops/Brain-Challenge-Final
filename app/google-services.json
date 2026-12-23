@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "585362596028",
+    "project_id": "gen-lang-client-0522925130",
+    "storage_bucket": "gen-lang-client-0522925130.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:585362596028:android:c91acd480b8c6e203430b9",
+        "android_client_info": {
+          "package_name": "com.aistudio.brainchallenge.qrxvkt"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "585362596028-r0plv3tcsog1to4smkonnk98cmh8itnr.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.brainchallenge.qrxvkt",
+            "certificate_hash": "2417825af6614d25c49ad70e46ac7d905536a8e1"
+          }
+        },
+        {
+          "client_id": "585362596028-i9d12ldkeg9kkrjot96mfl886brad6uf.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCFReJugsYfUFCb7Udq9jd2etkMyeyfuj0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "585362596028-i9d12ldkeg9kkrjot96mfl886brad6uf.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

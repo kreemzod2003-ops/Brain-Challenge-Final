@@ -1,0 +1,6 @@
+{
+  "name": "Brain Challenge",
+  "description": "A mysterious, modern Android quiz game featuring riddles, science, general knowledge, logic puzzles, and escalating round difficulty.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

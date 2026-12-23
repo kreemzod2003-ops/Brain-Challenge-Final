@@ -1,0 +1,1162 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads/writes unless explicitly allowed below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPeriodId(periodId) {
+      return periodId is string &&
+             periodId.matches('^all_time$|^weekly_[0-9]{4}_W[0-9]{2}$|^monthly_[0-9]{4}_[0-9]{2}$');
+    }
+
+    function isValidWeekKey(key) {
+      return key is string && key.matches('^weekly_[0-9]{4}_W[0-9]{2}$');
+    }
+
+    function isValidMonthKey(key) {
+      return key is string && key.matches('^monthly_[0-9]{4}_[0-9]{2}$');
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string && url.size() >= 1 && url.size() <= 512 && url.matches('^https://.*');
+    }
+
+    function isValidIsoDate(dateIso) {
+      return dateIso is string && dateIso.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidRoundClaimId(claimId) {
+      return claimId is string && claimId.matches('^round_[1-9][0-9]{0,5}$');
+    }
+
+    function isValidDailyCoinClaim(data, userId, dateIso) {
+      return data.userId is string && data.userId == userId &&
+             data.dateIso is string && data.dateIso == dateIso &&
+             isValidIsoDate(dateIso) &&
+             data.coinsAwarded is int && data.coinsAwarded == 5 &&
+             data.claimedAt is timestamp && data.claimedAt <= request.time;
+    }
+
+    function isValidRoundCoinClaim(data, userId, claimId) {
+      return data.userId is string && data.userId == userId &&
+             data.claimId is string && data.claimId == claimId &&
+             isValidRoundClaimId(claimId) &&
+             data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 999999 &&
+             claimId == ('round_' + string(data.roundNumber)) &&
+             data.submissionId is string && isValidId(data.submissionId) &&
+             data.coinsAwarded is int && data.coinsAwarded == 2 &&
+             data.claimedAt is timestamp && data.claimedAt <= request.time;
+    }
+
+    function streakRewardForDay(day) {
+      return day == 7 ? 15 : day;
+    }
+
+    function isValidStreakCoinClaim(data, userId, dateIso) {
+      return data.userId is string && data.userId == userId &&
+             data.dateIso is string && data.dateIso == dateIso &&
+             isValidIsoDate(dateIso) &&
+             data.streakDay is int && data.streakDay >= 1 && data.streakDay <= 7 &&
+             data.coinsAwarded is int && data.coinsAwarded == streakRewardForDay(data.streakDay) &&
+             data.claimedAt is timestamp && data.claimedAt <= request.time;
+    }
+
+    function shopItemPrice(itemId) {
+      return {
+        'consumable_hint': 10,
+        'consumable_remove_two': 20,
+        'avatar_phoenix': 1250,
+        'avatar_cosmic': 3500,
+        'avatar_royal_owl': 5000,
+        'avatar_cyber_sage': 8000,
+        'frame_silver_aurora': 800,
+        'frame_molten_gold': 1300,
+        'frame_imperial_gold': 1900,
+        'frame_obsidian_crown': 2500,
+        'title_puzzle_master': 300,
+        'title_grand_strategist': 600,
+        'title_mind_champion': 1500,
+        'title_golden_oracle': 3500,
+        'banner_elite': 500,
+        'banner_hero': 1100,
+        'banner_genius': 1600,
+        'banner_legend': 2200
+      }.get(itemId, 0);
+    }
+
+    function shopItemRequiredCorrect(itemId) {
+      return {
+        'avatar_royal_owl': 2000,
+        'avatar_cyber_sage': 5000,
+        'frame_imperial_gold': 1000,
+        'frame_obsidian_crown': 2500,
+        'title_golden_oracle': 2000,
+        'banner_genius': 2000,
+        'banner_legend': 4500
+      }.get(itemId, 0);
+    }
+
+    function hasMetShopUnlockRequirement(userId, itemId) {
+      let required = shopItemRequiredCorrect(itemId);
+      return required == 0 ||
+             (
+               exists(/databases/$(database)/documents/users/$(userId)) &&
+               'totalCorrect' in get(/databases/$(database)/documents/users/$(userId)).data &&
+               get(/databases/$(database)/documents/users/$(userId)).data.totalCorrect >= required
+             );
+    }
+
+    function isValidShopPurchase(data, userId, purchaseId) {
+      let price = shopItemPrice(data.itemId);
+      return data.userId is string && data.userId == userId &&
+             data.purchaseId is string && data.purchaseId == purchaseId &&
+             isValidId(purchaseId) &&
+             data.itemId is string && price > 0 &&
+             data.pricePaid is int && data.pricePaid == price &&
+             data.quantity is int && data.quantity == 1 &&
+             hasMetShopUnlockRequirement(userId, data.itemId) &&
+             data.purchasedAt is timestamp && data.purchasedAt <= request.time;
+    }
+
+    function isValidShopSpendUpdate(userId) {
+      return 'lastPurchaseId' in incoming() &&
+             incoming().lifetimeEarned == existing().lifetimeEarned &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'balance', 'lifetimeSpent', 'lastPurchaseId', 'updatedAt'
+             ]) &&
+             isValidId(incoming().lastPurchaseId) &&
+             (!('lastPurchaseId' in existing()) || incoming().lastPurchaseId != existing().lastPurchaseId) &&
+             isValidShopSpendReceipt(userId, incoming().lastPurchaseId);
+    }
+
+    function isValidShopSpendReceipt(userId, pid) {
+      let purchase = getAfter(/databases/$(database)/documents/users/$(userId)/shop_purchases/$(pid)).data;
+      let expectedPrice = shopItemPrice(purchase.itemId);
+      return !exists(/databases/$(database)/documents/users/$(userId)/shop_purchases/$(pid)) &&
+             existsAfter(/databases/$(database)/documents/users/$(userId)/shop_purchases/$(pid)) &&
+             purchase.userId == userId &&
+             purchase.purchaseId == pid &&
+             expectedPrice > 0 &&
+             purchase.pricePaid == expectedPrice &&
+             existing().balance >= expectedPrice &&
+             incoming().balance == existing().balance - expectedPrice &&
+             incoming().lifetimeSpent == existing().lifetimeSpent + expectedPrice;
+    }
+
+    function isValidNameChangeSpend(userId) {
+      let cid = incoming().lastNameChangeId;
+      let receipt = getAfter(/databases/$(database)/documents/users/$(userId)/name_changes/$(cid)).data;
+      return 'lastNameChangeId' in incoming() &&
+             incoming().lifetimeEarned == existing().lifetimeEarned &&
+             incoming().balance == existing().balance - 125 &&
+             incoming().lifetimeSpent == existing().lifetimeSpent + 125 &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lifetimeSpent', 'lastNameChangeId', 'updatedAt']) &&
+             !exists(/databases/$(database)/documents/users/$(userId)/name_changes/$(cid)) &&
+             existsAfter(/databases/$(database)/documents/users/$(userId)/name_changes/$(cid)) &&
+             receipt.pricePaid == 125;
+    }
+
+    function achievementReward(id) {
+      return {
+        'ach_correct_100': 50,
+        'ach_correct_500': 150,
+        'ach_correct_1000': 300,
+        'ach_correct_2000': 500,
+        'ach_correct_5000': 1000,
+        'ach_correct_10000': 2000
+      }.get(id, 0);
+    }
+
+    function achievementRequired(id) {
+      return {
+        'ach_correct_100': 100,
+        'ach_correct_500': 500,
+        'ach_correct_1000': 1000,
+        'ach_correct_2000': 2000,
+        'ach_correct_5000': 5000,
+        'ach_correct_10000': 10000
+      }.get(id, 0);
+    }
+
+    function isValidAchievementCreditUpdate(userId) {
+      return 'lastAchievementId' in incoming() &&
+             achievementReward(incoming().lastAchievementId) > 0 &&
+             incoming().lifetimeSpent == existing().lifetimeSpent &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lifetimeEarned', 'lastAchievementId', 'updatedAt']) &&
+             isValidAchievementCreditReceipt(userId, incoming().lastAchievementId, existing().balance, existing().lifetimeEarned);
+    }
+
+    function isValidAchievementCreditCreate(userId) {
+      return 'lastAchievementId' in incoming() &&
+             achievementReward(incoming().lastAchievementId) > 0 &&
+             incoming().lifetimeSpent == 0 &&
+             isValidAchievementCreditReceipt(userId, incoming().lastAchievementId, 0, 0);
+    }
+
+    function isValidAchievementCreditReceipt(userId, aid, baseBal, baseEarned) {
+      let reward = achievementReward(aid);
+      let receipt = getAfter(/databases/$(database)/documents/users/$(userId)/achievement_claims/$(aid)).data;
+      return incoming().balance == baseBal + reward &&
+             incoming().lifetimeEarned == baseEarned + reward &&
+             !exists(/databases/$(database)/documents/users/$(userId)/achievement_claims/$(aid)) &&
+             existsAfter(/databases/$(database)/documents/users/$(userId)/achievement_claims/$(aid)) &&
+             receipt.coinsAwarded == reward &&
+             receipt.userId == userId;
+    }
+
+    function missionReward(id) {
+      return {
+        'daily_correct_20': 15,
+        'daily_rounds_2': 15,
+        'daily_streak_10': 25,
+        'daily_challenge_1': 20,
+        'daily_categories_3': 15,
+        'weekly_correct_100': 75,
+        'weekly_rounds_10': 60,
+        'weekly_streak_10': 40,
+        'weekly_daily_3': 80,
+        'weekly_categories_5': 50
+      }.get(id, 0);
+    }
+
+    function missionTarget(id) {
+      return {
+        'daily_correct_20': 20,
+        'daily_rounds_2': 2,
+        'daily_streak_10': 10,
+        'daily_challenge_1': 1,
+        'daily_categories_3': 3,
+        'weekly_correct_100': 100,
+        'weekly_rounds_10': 10,
+        'weekly_streak_10': 10,
+        'weekly_daily_3': 3,
+        'weekly_categories_5': 5
+      }.get(id, 999999);
+    }
+
+    function missionMetricValue(prog, mid) {
+      return mid in ['daily_correct_20', 'weekly_correct_100'] ? prog.correctAnswers
+           : mid in ['daily_rounds_2', 'weekly_rounds_10'] ? prog.completedRounds
+           : mid in ['daily_streak_10', 'weekly_streak_10'] ? prog.bestStreak
+           : mid in ['daily_challenge_1', 'weekly_daily_3'] ? prog.dailyChallengesCompleted
+           : mid in ['daily_categories_3', 'weekly_categories_5'] ? prog.answeredCategories.size()
+           : -1;
+    }
+
+    function isValidMissionPeriodId(pid) {
+      return pid is string && pid.matches('^(daily_[0-9]{4}-[0-9]{2}-[0-9]{2}|weekly_[0-9]{4}_W[0-9]{2})$');
+    }
+
+    function isValidMissionPeriodMatch(pid, mid) {
+      return (mid.matches('^daily_.*') && pid.matches('^daily_[0-9]{4}-[0-9]{2}-[0-9]{2}$')) ||
+             (mid.matches('^weekly_.*') && pid.matches('^weekly_[0-9]{4}_W[0-9]{2}$'));
+    }
+
+    function isValidMissionProgress(data, userId, periodId) {
+      return data.userId == userId &&
+             data.periodId == periodId &&
+             isValidMissionPeriodId(periodId) &&
+             data.correctAnswers is int && data.correctAnswers >= 0 &&
+             data.completedRounds is int && data.completedRounds >= 0 &&
+             data.bestStreak is int && data.bestStreak >= 0 &&
+             data.dailyChallengesCompleted is int && data.dailyChallengesCompleted >= 0 &&
+             data.answeredCategories is list && data.answeredCategories.size() <= 20 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMissionCreditReceipt(userId, cid, baseBal, baseEarned) {
+      let receipt = getAfter(/databases/$(database)/documents/users/$(userId)/mission_claims/$(cid)).data;
+      let reward = missionReward(receipt.missionId);
+      return !exists(/databases/$(database)/documents/users/$(userId)/mission_claims/$(cid)) &&
+             existsAfter(/databases/$(database)/documents/users/$(userId)/mission_claims/$(cid)) &&
+             reward > 0 &&
+             receipt.userId == userId &&
+             receipt.claimId == cid &&
+             receipt.coinsAwarded == reward &&
+             incoming().balance == baseBal + reward &&
+             incoming().lifetimeEarned == baseEarned + reward;
+    }
+
+    function isValidMissionCreditUpdate(userId) {
+      return 'lastMissionClaimId' in incoming() &&
+             isValidId(incoming().lastMissionClaimId) &&
+             (!('lastMissionClaimId' in existing()) || incoming().lastMissionClaimId != existing().lastMissionClaimId) &&
+             incoming().lifetimeSpent == existing().lifetimeSpent &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lifetimeEarned', 'lastMissionClaimId', 'updatedAt']) &&
+             isValidMissionCreditReceipt(userId, incoming().lastMissionClaimId, existing().balance, existing().lifetimeEarned);
+    }
+
+    function isValidMissionCreditCreate(userId) {
+      return 'lastMissionClaimId' in incoming() &&
+             isValidId(incoming().lastMissionClaimId) &&
+             incoming().lifetimeSpent == 0 &&
+             isValidMissionCreditReceipt(userId, incoming().lastMissionClaimId, 0, 0);
+    }
+
+    function isValidDailyCreditReceipt(userId, d) {
+      let r = getAfter(/databases/$(database)/documents/users/$(userId)/daily_coin_claims/$(d)).data;
+      return !exists(/databases/$(database)/documents/users/$(userId)/daily_coin_claims/$(d)) &&
+             existsAfter(/databases/$(database)/documents/users/$(userId)/daily_coin_claims/$(d)) &&
+             r.coinsAwarded == 5 && r.userId == userId && r.dateIso == d;
+    }
+
+    function isValidRoundCreditReceipt(userId, ref) {
+      let r = getAfter(/databases/$(database)/documents/users/$(userId)/round_coin_claims/$(ref)).data;
+      return !exists(/databases/$(database)/documents/users/$(userId)/round_coin_claims/$(ref)) &&
+             existsAfter(/databases/$(database)/documents/users/$(userId)/round_coin_claims/$(ref)) &&
+             r.coinsAwarded == 2 && r.userId == userId && r.claimId == ref;
+    }
+
+    function isValidStreakCreditReceipt(userId, d, baseBal, baseEarned) {
+      let r = getAfter(/databases/$(database)/documents/users/$(userId)/streak_coin_claims/$(d)).data;
+      return !exists(/databases/$(database)/documents/users/$(userId)/streak_coin_claims/$(d)) &&
+             existsAfter(/databases/$(database)/documents/users/$(userId)/streak_coin_claims/$(d)) &&
+             r.userId == userId && r.dateIso == d &&
+             r.coinsAwarded == streakRewardForDay(r.streakDay) &&
+             incoming().balance == baseBal + r.coinsAwarded &&
+             incoming().lifetimeEarned == baseEarned + r.coinsAwarded;
+    }
+
+    function isValidNameChangeSpendSafe(userId) {
+      return 'lastNameChangeId' in incoming() &&
+             isValidId(incoming().lastNameChangeId) &&
+             incoming().lifetimeEarned == existing().lifetimeEarned &&
+             incoming().balance == existing().balance - 125 &&
+             incoming().lifetimeSpent == existing().lifetimeSpent + 125 &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lifetimeSpent', 'lastNameChangeId', 'updatedAt']) &&
+             isValidNameChangeReceipt(userId, incoming().lastNameChangeId);
+    }
+
+    function isValidNameChangeReceipt(userId, cid) {
+      return !exists(/databases/$(database)/documents/users/$(userId)/name_changes/$(cid)) &&
+             existsAfter(/databases/$(database)/documents/users/$(userId)/name_changes/$(cid)) &&
+             getAfter(/databases/$(database)/documents/users/$(userId)/name_changes/$(cid)).data.pricePaid == 125;
+    }
+
+    function isValidEquippedSlot(data, fieldName) {
+      return !(fieldName in data) ||
+             data[fieldName] == null ||
+             (data[fieldName] is string && data[fieldName] in data.ownedItemIds);
+    }
+
+    function isValidShopInventory(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.hintCount is int && data.hintCount >= 0 && data.hintCount <= 9999 &&
+             data.removeTwoCount is int && data.removeTwoCount >= 0 && data.removeTwoCount <= 9999 &&
+             data.extraTimeCount is int && data.extraTimeCount >= 0 && data.extraTimeCount <= 9999 &&
+             data.ownedItemIds is list && data.ownedItemIds.size() <= 50 &&
+             (data.ownedItemIds.size() == 0 || data.ownedItemIds[0] is string) &&
+             isValidEquippedSlot(data, 'equippedAvatarId') &&
+             isValidEquippedSlot(data, 'equippedFrameId') &&
+             isValidEquippedSlot(data, 'equippedTitleId') &&
+              isValidEquippedSlot(data, 'equippedBannerId') &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCoinWalletBase(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.balance is int && data.balance >= 0 &&
+             data.lifetimeEarned is int && data.lifetimeEarned >= 0 &&
+             data.lifetimeSpent is int && data.lifetimeSpent >= 0 &&
+             data.balance == (data.lifetimeEarned - data.lifetimeSpent) &&
+             (!('lastClaimDate' in data) || isValidIsoDate(data.lastClaimDate)) &&
+             (!('lastClaimRef' in data) || isValidRoundClaimId(data.lastClaimRef)) &&
+             (!('lastStreakClaimDate' in data) || isValidIsoDate(data.lastStreakClaimDate)) &&
+             (!('lastPurchaseId' in data) || isValidId(data.lastPurchaseId)) &&
+             (!('lastNameChangeId' in data) || isValidId(data.lastNameChangeId)) &&
+              (!('lastAchievementId' in data) || achievementReward(data.lastAchievementId) > 0) &&
+              (!('lastMissionClaimId' in data) || isValidId(data.lastMissionClaimId)) &&
+              data.createdAt is timestamp && data.createdAt <= request.time &&
+              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('photoUrl' in data) || isValidPhotoUrl(data.photoUrl)) &&
+             data.highestRoundScore is int && data.highestRoundScore >= 0 && data.highestRoundScore <= 20000 &&
+             data.totalScore is int && data.totalScore >= 0 &&
+             (!('xp' in data) || (data.xp is int && data.xp >= 0)) &&
+             (!('level' in data) || (data.level is int && data.level >= 1 && data.level <= 500)) &&
+             data.completedRounds is int && data.completedRounds >= 0 &&
+             data.currentRoundNumber is int && data.currentRoundNumber >= 1 &&
+             data.totalCorrect is int && data.totalCorrect >= 0 &&
+             data.totalWrong is int && data.totalWrong >= 0 &&
+             data.bestStreak is int && data.bestStreak >= 0 &&
+             (!('bestGlobalRank' in data) || (data.bestGlobalRank is int && data.bestGlobalRank >= 0)) &&
+             (!('unlockedBadgeIds' in data) || (data.unlockedBadgeIds is list && data.unlockedBadgeIds.size() <= 20 && (data.unlockedBadgeIds.size() == 0 || data.unlockedBadgeIds[0] is string))) &&
+             (!('countryCode' in data) || (data.countryCode is string && data.countryCode.matches('^[A-Z]{2}$'))) &&
+             (!('coverId' in data) || (data.coverId is string && data.coverId.size() <= 64)) &&
+             (!('profileSetupCompleted' in data) || data.profileSetupCompleted is bool) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHistoryBucket(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.bucketIndex is int && data.bucketIndex >= 0 && data.bucketIndex <= 100 &&
+             data.questionIds is list && data.questionIds.size() <= 500 &&
+             (data.questionIds.size() == 0 || data.questionIds[0] is int) &&
+             data.answeredIds is list && data.answeredIds.size() <= 500 &&
+             (data.answeredIds.size() == 0 || data.answeredIds[0] is int) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidActiveRound(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (!('submissionId' in data) || isValidId(data.submissionId)) &&
+             data.roundNumber is int && data.roundNumber >= 1 &&
+             data.questionIds is list && data.questionIds.size() >= 1 && data.questionIds.size() <= 10 &&
+             data.questionIds[0] is int &&
+             data.currentIndex is int && data.currentIndex >= 0 && data.currentIndex <= 10 &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 10 &&
+             data.wrongCount is int && data.wrongCount >= 0 && data.wrongCount <= 10 &&
+             data.roundScore is int && data.roundScore >= 0 && data.roundScore <= 15000 &&
+             data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 10 &&
+             data.maxRoundStreak is int && data.maxRoundStreak >= 0 && data.maxRoundStreak <= 10 &&
+             (!('startedAtMs' in data) || (data.startedAtMs is int && data.startedAtMs >= 0)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCompletedRound(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.roundNumber is int && data.roundNumber >= 1 &&
+             data.score is int && data.score >= 0 && data.score <= 15000 &&
+             (!('xpEarned' in data) || (data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 3000)) &&
+             (!('durationMs' in data) || (data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 3600000)) &&
+             (!('submissionId' in data) || isValidId(data.submissionId)) &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 10 &&
+             data.wrongCount is int && data.wrongCount >= 0 && data.wrongCount <= 10 &&
+             (data.correctCount + data.wrongCount) <= 10 &&
+             data.maxStreak is int && data.maxStreak >= 0 && data.maxStreak <= 10 &&
+             data.difficultyLevel is int && data.difficultyLevel >= 1 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRoundSubmission(data, userId, submissionId) {
+      return data.userId is string && data.userId == userId &&
+             data.submissionId is string && data.submissionId == submissionId &&
+             data.roundNumber is int && data.roundNumber >= 1 &&
+             data.playMode is string && data.playMode in ['STANDARD', 'CATEGORY', 'DAILY'] &&
+             data.score is int && data.score >= 0 && data.score <= 15000 &&
+             data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 3000 &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 10 &&
+             data.wrongCount is int && data.wrongCount >= 0 && data.wrongCount <= 10 &&
+             (data.correctCount + data.wrongCount) <= 10 &&
+             data.durationMs is int && data.durationMs >= 1000 && data.durationMs <= 3600000 &&
+             isValidWeekKey(data.weekKey) &&
+             isValidMonthKey(data.monthKey) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidLeaderboardEntry(data, periodId, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.periodId is string && data.periodId == periodId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('photoUrl' in data) || isValidPhotoUrl(data.photoUrl)) &&
+             (!('countryCode' in data) || (data.countryCode is string && data.countryCode.matches('^[A-Z]{2}$'))) &&
+             data.score is int && data.score >= 0 &&
+             data.xp is int && data.xp >= 0 &&
+             data.level is int && data.level >= 1 && data.level <= 500 &&
+             data.completedRounds is int && data.completedRounds >= 0 &&
+             data.bestStreak is int && data.bestStreak >= 0 &&
+             data.badgeIds is list && data.badgeIds.size() <= 20 &&
+             (data.badgeIds.size() == 0 || data.badgeIds[0] is string) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'highestRoundScore', 'totalScore',
+                         'completedRounds', 'currentRoundNumber', 'totalCorrect',
+                         'totalWrong', 'bestStreak', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'photoUrl',
+                         'highestRoundScore', 'totalScore', 'xp', 'level',
+                         'completedRounds', 'currentRoundNumber', 'totalCorrect',
+                         'totalWrong', 'bestStreak', 'bestGlobalRank', 'unlockedBadgeIds',
+                         'countryCode', 'coverId', 'profileSetupCompleted',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'photoUrl', 'highestRoundScore',
+                         'totalScore', 'xp', 'level', 'completedRounds',
+                         'currentRoundNumber', 'totalCorrect', 'totalWrong',
+                         'bestStreak', 'bestGlobalRank', 'unlockedBadgeIds',
+                         'countryCode', 'coverId', 'profileSetupCompleted', 'updatedAt'
+                       ]);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /question_history/{bucketId} {
+        allow get: if isValidId(userId) && isValidId(bucketId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidId(bucketId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'bucketIndex', 'questionIds', 'answeredIds', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'bucketIndex', 'questionIds', 'answeredIds', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidHistoryBucket(incoming(), userId);
+
+        allow update: if isValidId(userId) &&
+                         isValidId(bucketId) &&
+                         isOwner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().bucketIndex == existing().bucketIndex &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidHistoryBucket(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'questionIds', 'answeredIds', 'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(userId) && isValidId(bucketId) && isOwner(userId);
+      }
+
+      match /active_round/{roundDocId} {
+        allow get: if isValidId(userId) && isValidId(roundDocId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidId(roundDocId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'roundNumber', 'questionIds', 'currentIndex',
+                           'correctCount', 'wrongCount', 'roundScore', 'currentStreak',
+                           'maxRoundStreak', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'submissionId', 'roundNumber', 'questionIds', 'currentIndex',
+                           'correctCount', 'wrongCount', 'roundScore', 'currentStreak',
+                           'maxRoundStreak', 'startedAtMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidActiveRound(incoming(), userId);
+
+        allow update: if isValidId(userId) &&
+                         isValidId(roundDocId) &&
+                         isOwner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidActiveRound(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'submissionId', 'roundNumber', 'questionIds', 'currentIndex',
+                           'correctCount', 'wrongCount', 'roundScore', 'currentStreak',
+                           'maxRoundStreak', 'startedAtMs', 'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(userId) && isValidId(roundDocId) && isOwner(userId);
+      }
+
+      match /round_history/{roundDocId} {
+        allow get: if isValidId(userId) && isValidId(roundDocId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidId(roundDocId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'roundNumber', 'score', 'correctCount',
+                           'wrongCount', 'maxStreak', 'difficultyLevel', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'roundNumber', 'score', 'xpEarned', 'durationMs', 'submissionId',
+                           'correctCount', 'wrongCount', 'maxStreak', 'difficultyLevel', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCompletedRound(incoming(), userId);
+
+        allow update: if isValidId(userId) &&
+                         isValidId(roundDocId) &&
+                         isOwner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().roundNumber == existing().roundNumber &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidCompletedRound(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'score', 'xpEarned', 'durationMs', 'submissionId',
+                           'correctCount', 'wrongCount', 'maxStreak', 'difficultyLevel', 'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(userId) && isValidId(roundDocId) && isOwner(userId);
+      }
+
+      // Write-once round submission ledger to prevent duplicate awards per round
+      match /round_submissions/{submissionId} {
+        allow get: if isValidId(userId) && isValidId(submissionId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidId(submissionId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'submissionId', 'roundNumber', 'playMode', 'score',
+                           'xpEarned', 'correctCount', 'wrongCount', 'durationMs',
+                           'weekKey', 'monthKey', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'submissionId', 'roundNumber', 'playMode', 'score',
+                           'xpEarned', 'correctCount', 'wrongCount', 'durationMs',
+                           'weekKey', 'monthKey', 'createdAt'
+                         ]) &&
+                         isValidRoundSubmission(incoming(), userId, submissionId);
+
+        allow update, delete: if false;
+      }
+
+      // Write-once daily challenge coin claim receipt (strictly 5 coins per day)
+      match /daily_coin_claims/{dateIso} {
+        allow get: if isValidId(userId) && isValidIsoDate(dateIso) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidIsoDate(dateIso) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'dateIso', 'coinsAwarded', 'claimedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dateIso', 'coinsAwarded', 'claimedAt'
+                         ]) &&
+                         isValidDailyCoinClaim(incoming(), userId, dateIso) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/coin_wallet/current) &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/coin_wallet/current).data.lastClaimDate == dateIso;
+
+        allow update, delete: if false;
+      }
+
+      // Write-once normal round coin claim receipt (strictly 2 coins per completed round)
+      match /round_coin_claims/{claimId} {
+        allow get: if isValidId(userId) && isValidRoundClaimId(claimId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidRoundClaimId(claimId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'claimId', 'roundNumber', 'submissionId', 'coinsAwarded', 'claimedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'claimId', 'roundNumber', 'submissionId', 'coinsAwarded', 'claimedAt'
+                         ]) &&
+                         isValidRoundCoinClaim(incoming(), userId, claimId) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/coin_wallet/current) &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/coin_wallet/current).data.lastClaimRef == claimId;
+
+        allow update, delete: if false;
+      }
+
+      // Write-once daily login streak reward receipt (Days 1-6 = 1-6 coins, Day 7 = 15 coins)
+      match /streak_coin_claims/{dateIso} {
+        allow get: if isValidId(userId) && isValidIsoDate(dateIso) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidIsoDate(dateIso) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'dateIso', 'streakDay', 'coinsAwarded', 'claimedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dateIso', 'streakDay', 'coinsAwarded', 'claimedAt'
+                         ]) &&
+                         isValidStreakCoinClaim(incoming(), userId, dateIso) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/coin_wallet/current) &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/coin_wallet/current).data.lastStreakClaimDate == dateIso &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/login_streak/current) &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/login_streak/current).data.lastClaimDate == dateIso &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/login_streak/current).data.lastClaimDay == incoming().streakDay;
+
+        allow update, delete: if false;
+      }
+
+      // Daily login streak state (consecutive days + reset to 1 on missed day)
+      match /login_streak/{docId} {
+        allow get: if isValidId(userId) && docId == 'current' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId) &&
+                         docId == 'current' &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'currentStreak', 'longestStreak', 'lastClaimDate', 'lastClaimDay', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'currentStreak', 'longestStreak', 'lastClaimDate', 'lastClaimDay', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().userId == userId &&
+                         incoming().currentStreak is int && incoming().currentStreak == 1 &&
+                         incoming().longestStreak is int && incoming().longestStreak >= 1 &&
+                         incoming().lastClaimDay is int && incoming().lastClaimDay == 1 &&
+                         isValidIsoDate(incoming().lastClaimDate) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         !exists(/databases/$(database)/documents/users/$(userId)/streak_coin_claims/$(incoming().lastClaimDate)) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/streak_coin_claims/$(incoming().lastClaimDate)) &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/streak_coin_claims/$(incoming().lastClaimDate)).data.streakDay == 1 &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/streak_coin_claims/$(incoming().lastClaimDate)).data.coinsAwarded == 1;
+
+        allow update: if isValidId(userId) &&
+                         docId == 'current' &&
+                         isOwner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'currentStreak', 'longestStreak', 'lastClaimDate', 'lastClaimDay', 'updatedAt'
+                         ]) &&
+                         incoming().currentStreak is int &&
+                         (incoming().currentStreak == 1 || incoming().currentStreak == existing().currentStreak + 1) &&
+                         incoming().longestStreak is int &&
+                         incoming().longestStreak >= existing().longestStreak &&
+                         incoming().longestStreak >= incoming().currentStreak &&
+                         incoming().lastClaimDay is int &&
+                         incoming().lastClaimDay == (((incoming().currentStreak - 1) % 7) + 1) &&
+                         isValidIsoDate(incoming().lastClaimDate) &&
+                         incoming().lastClaimDate != existing().lastClaimDate &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         !exists(/databases/$(database)/documents/users/$(userId)/streak_coin_claims/$(incoming().lastClaimDate)) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/streak_coin_claims/$(incoming().lastClaimDate)) &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/streak_coin_claims/$(incoming().lastClaimDate)).data.streakDay == incoming().lastClaimDay &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/streak_coin_claims/$(incoming().lastClaimDate)).data.coinsAwarded == streakRewardForDay(incoming().lastClaimDay);
+
+        allow delete: if false;
+      }
+
+      // Write-once shop purchase receipt (server-verified exact item price)
+      match /shop_purchases/{purchaseId} {
+        allow get: if isValidId(userId) && isValidId(purchaseId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidId(purchaseId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'purchaseId', 'itemId', 'pricePaid', 'quantity', 'purchasedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'purchaseId', 'itemId', 'pricePaid', 'quantity', 'purchasedAt'
+                         ]) &&
+                         isValidShopPurchase(incoming(), userId, purchaseId) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/coin_wallet/current) &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/coin_wallet/current).data.lastPurchaseId == purchaseId;
+
+        allow update, delete: if false;
+      }
+
+      // Player shop inventory (consumables + owned & equipped cosmetics)
+      match /shop_inventory/{docId} {
+        allow get: if isValidId(userId) && docId == 'current' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId) &&
+                         docId == 'current' &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'hintCount', 'removeTwoCount', 'extraTimeCount',
+                           'ownedItemIds', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'hintCount', 'removeTwoCount', 'extraTimeCount',
+                           'ownedItemIds', 'equippedAvatarId', 'equippedFrameId', 'equippedTitleId', 'equippedBannerId',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidShopInventory(incoming(), userId) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+        allow update: if isValidId(userId) &&
+                         docId == 'current' &&
+                         isOwner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().keys().hasOnly([
+                           'userId', 'hintCount', 'removeTwoCount', 'extraTimeCount',
+                           'ownedItemIds', 'equippedAvatarId', 'equippedFrameId', 'equippedTitleId', 'equippedBannerId',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidShopInventory(incoming(), userId) &&
+                         incoming().ownedItemIds.size() >= existing().ownedItemIds.size();
+
+        allow delete: if false;
+      }
+
+      // Separate gold coin currency wallet — exact reward credits OR price-verified shop debits
+      match /coin_wallet/{walletId} {
+        allow get: if isValidId(userId) && walletId == 'current' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId) &&
+                         walletId == 'current' &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'balance', 'lifetimeEarned', 'lifetimeSpent', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'balance', 'lifetimeEarned', 'lifetimeSpent',
+                           'lastClaimDate', 'lastClaimRef', 'lastStreakClaimDate', 'lastPurchaseId', 'lastNameChangeId', 'lastAchievementId', 'lastMissionClaimId',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCoinWalletBase(incoming(), userId) &&
+                         (
+                           (
+                             incoming().balance == 0 && incoming().lifetimeEarned == 0 && incoming().lifetimeSpent == 0 &&
+                             !('lastClaimDate' in incoming()) && !('lastClaimRef' in incoming()) &&
+                             !('lastStreakClaimDate' in incoming()) && !('lastPurchaseId' in incoming()) &&
+                             !('lastAchievementId' in incoming()) && !('lastMissionClaimId' in incoming())
+                           ) ||
+                           (
+                             'lastClaimDate' in incoming() &&
+                             incoming().balance == 5 && incoming().lifetimeEarned == 5 && incoming().lifetimeSpent == 0 &&
+                             !('lastClaimRef' in incoming()) && !('lastStreakClaimDate' in incoming()) &&
+                             isValidIsoDate(incoming().lastClaimDate) &&
+                             isValidDailyCreditReceipt(userId, incoming().lastClaimDate)
+                           ) ||
+                           (
+                             'lastClaimRef' in incoming() &&
+                             incoming().balance == 2 && incoming().lifetimeEarned == 2 && incoming().lifetimeSpent == 0 &&
+                             !('lastClaimDate' in incoming()) && !('lastStreakClaimDate' in incoming()) &&
+                             isValidRoundClaimId(incoming().lastClaimRef) &&
+                             isValidRoundCreditReceipt(userId, incoming().lastClaimRef)
+                           ) ||
+                           (
+                             'lastStreakClaimDate' in incoming() &&
+                             incoming().balance == 1 && incoming().lifetimeEarned == 1 && incoming().lifetimeSpent == 0 &&
+                             !('lastClaimDate' in incoming()) && !('lastClaimRef' in incoming()) &&
+                             isValidIsoDate(incoming().lastStreakClaimDate) &&
+                             isValidStreakCreditReceipt(userId, incoming().lastStreakClaimDate, 0, 0)
+                           ) ||
+                           isValidAchievementCreditCreate(userId) ||
+                           isValidMissionCreditCreate(userId)
+                         );
+
+        allow update: if isValidId(userId) &&
+                         walletId == 'current' &&
+                         isOwner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidCoinWalletBase(incoming(), userId) &&
+                         (
+                           (
+                             'lastClaimDate' in incoming() &&
+                             incoming().lifetimeSpent == existing().lifetimeSpent &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lifetimeEarned', 'lastClaimDate', 'updatedAt']) &&
+                             incoming().balance == existing().balance + 5 &&
+                             incoming().lifetimeEarned == existing().lifetimeEarned + 5 &&
+                             isValidIsoDate(incoming().lastClaimDate) &&
+                             (!('lastClaimDate' in existing()) || incoming().lastClaimDate != existing().lastClaimDate) &&
+                             isValidDailyCreditReceipt(userId, incoming().lastClaimDate)
+                           ) ||
+                           (
+                             'lastClaimRef' in incoming() &&
+                             incoming().lifetimeSpent == existing().lifetimeSpent &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lifetimeEarned', 'lastClaimRef', 'updatedAt']) &&
+                             incoming().balance == existing().balance + 2 &&
+                             incoming().lifetimeEarned == existing().lifetimeEarned + 2 &&
+                             isValidRoundClaimId(incoming().lastClaimRef) &&
+                             (!('lastClaimRef' in existing()) || incoming().lastClaimRef != existing().lastClaimRef) &&
+                             isValidRoundCreditReceipt(userId, incoming().lastClaimRef)
+                           ) ||
+                           (
+                             'lastStreakClaimDate' in incoming() &&
+                             incoming().lifetimeSpent == existing().lifetimeSpent &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lifetimeEarned', 'lastStreakClaimDate', 'updatedAt']) &&
+                             isValidIsoDate(incoming().lastStreakClaimDate) &&
+                             (!('lastStreakClaimDate' in existing()) || incoming().lastStreakClaimDate != existing().lastStreakClaimDate) &&
+                             isValidStreakCreditReceipt(userId, incoming().lastStreakClaimDate, existing().balance, existing().lifetimeEarned)
+                           ) ||
+                           isValidShopSpendUpdate(userId) ||
+                           isValidNameChangeSpendSafe(userId) ||
+                           isValidAchievementCreditUpdate(userId) ||
+                           isValidMissionCreditUpdate(userId)
+                         );
+
+        allow delete: if false;
+      }
+
+      // Write-once milestone achievement reward receipts (verified against server totalCorrect)
+      match /achievement_claims/{achievementId} {
+        allow get: if isValidId(userId) && isValidId(achievementId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isOwner(userId) &&
+                         achievementReward(achievementId) > 0 &&
+                         incoming().keys().hasAll(['userId', 'achievementId', 'requiredCorrect', 'coinsAwarded', 'claimedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'achievementId', 'requiredCorrect', 'coinsAwarded', 'claimedAt']) &&
+                         incoming().userId == userId &&
+                         incoming().achievementId == achievementId &&
+                         incoming().requiredCorrect == achievementRequired(achievementId) &&
+                         incoming().coinsAwarded == achievementReward(achievementId) &&
+                         incoming().claimedAt is timestamp && incoming().claimedAt <= request.time &&
+                         exists(/databases/$(database)/documents/users/$(userId)) &&
+                         get(/databases/$(database)/documents/users/$(userId)).data.totalCorrect >= incoming().requiredCorrect &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/coin_wallet/current).data.lastAchievementId == achievementId;
+
+        allow update, delete: if false;
+      }
+
+      // Daily & Weekly mission progress (owner-only, monotonic non-decreasing counters)
+      match /mission_progress/{periodId} {
+        allow get: if isValidId(userId) && isValidMissionPeriodId(periodId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'periodId', 'correctAnswers', 'completedRounds',
+                           'bestStreak', 'dailyChallengesCompleted', 'answeredCategories',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'periodId', 'correctAnswers', 'completedRounds',
+                           'bestStreak', 'dailyChallengesCompleted', 'answeredCategories',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMissionProgress(incoming(), userId, periodId) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+        allow update: if isValidId(userId) &&
+                         isOwner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().periodId == existing().periodId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidMissionProgress(incoming(), userId, periodId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'correctAnswers', 'completedRounds', 'bestStreak',
+                           'dailyChallengesCompleted', 'answeredCategories', 'updatedAt'
+                         ]) &&
+                         incoming().correctAnswers >= existing().correctAnswers &&
+                         incoming().completedRounds >= existing().completedRounds &&
+                         incoming().bestStreak >= existing().bestStreak &&
+                         incoming().dailyChallengesCompleted >= existing().dailyChallengesCompleted &&
+                         incoming().answeredCategories.size() >= existing().answeredCategories.size();
+
+        allow delete: if false;
+      }
+
+      // Write-once Daily & Weekly mission reward receipts (verified against server mission_progress)
+      match /mission_claims/{claimId} {
+        allow get: if isValidId(userId) && isValidId(claimId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidId(claimId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'claimId', 'periodId', 'missionId', 'coinsAwarded', 'claimedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'claimId', 'periodId', 'missionId', 'coinsAwarded', 'claimedAt']) &&
+                         incoming().userId == userId &&
+                         incoming().claimId == claimId &&
+                         isValidMissionPeriodMatch(incoming().periodId, incoming().missionId) &&
+                         claimId == (incoming().periodId + '__' + incoming().missionId) &&
+                         missionReward(incoming().missionId) > 0 &&
+                         incoming().coinsAwarded == missionReward(incoming().missionId) &&
+                         incoming().claimedAt is timestamp && incoming().claimedAt <= request.time &&
+                         exists(/databases/$(database)/documents/users/$(userId)/mission_progress/$(incoming().periodId)) &&
+                         missionMetricValue(get(/databases/$(database)/documents/users/$(userId)/mission_progress/$(incoming().periodId)).data, incoming().missionId) >= missionTarget(incoming().missionId) &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/coin_wallet/current).data.lastMissionClaimId == claimId;
+
+        allow update, delete: if false;
+      }
+
+      // Write-once paid name change receipts (strictly 125 gold coins)
+      match /name_changes/{changeId} {
+        allow get: if isValidId(userId) && isValidId(changeId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidId(changeId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'changeId', 'oldName', 'newName', 'nameKey', 'pricePaid', 'changedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'changeId', 'oldName', 'newName', 'nameKey', 'pricePaid', 'changedAt']) &&
+                         incoming().userId == userId &&
+                         incoming().changeId == changeId &&
+                         incoming().newName is string && incoming().newName.size() >= 3 && incoming().newName.size() <= 24 &&
+                         incoming().pricePaid is int && incoming().pricePaid == 125 &&
+                         incoming().changedAt is timestamp && incoming().changedAt <= request.time &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/coin_wallet/current).data.lastNameChangeId == changeId;
+
+        allow update, delete: if false;
+      }
+
+      // Detailed player statistics (owner-only, monotonic non-decreasing counters)
+      match /statistics/{docId} {
+        allow get: if isValidId(userId) && docId == 'current' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId) &&
+                         docId == 'current' &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'totalPlayTimeMs', 'liveCorrectCount', 'liveWrongCount',
+                           'categoryStats', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'totalPlayTimeMs', 'liveCorrectCount', 'liveWrongCount',
+                           'categoryStats', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().userId == userId &&
+                         incoming().totalPlayTimeMs is int && incoming().totalPlayTimeMs >= 0 &&
+                         incoming().liveCorrectCount is int && incoming().liveCorrectCount >= 0 &&
+                         incoming().liveWrongCount is int && incoming().liveWrongCount >= 0 &&
+                         incoming().categoryStats is map &&
+                         incoming().categoryStats.keys().hasOnly([
+                           'PUZZLES', 'LOGIC', 'MATHEMATICS', 'SCIENCE',
+                           'GENERAL_KNOWLEDGE', 'OBSERVATION', 'TRICKY'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isValidId(userId) &&
+                         docId == 'current' &&
+                         isOwner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'totalPlayTimeMs', 'liveCorrectCount', 'liveWrongCount',
+                           'categoryStats', 'updatedAt'
+                         ]) &&
+                         incoming().totalPlayTimeMs is int && incoming().totalPlayTimeMs >= existing().totalPlayTimeMs &&
+                         incoming().liveCorrectCount is int && incoming().liveCorrectCount >= existing().liveCorrectCount &&
+                         incoming().liveWrongCount is int && incoming().liveWrongCount >= existing().liveWrongCount &&
+                         incoming().categoryStats is map &&
+                         incoming().categoryStats.keys().hasOnly([
+                           'PUZZLES', 'LOGIC', 'MATHEMATICS', 'SCIENCE',
+                           'GENERAL_KNOWLEDGE', 'OBSERVATION', 'TRICKY'
+                         ]) &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow delete: if false;
+      }
+    }
+
+    // Unique player name reservation registry (SHA-256 hex key supports Arabic & English)
+    match /username_reservations/{nameKey} {
+      allow get: if isSignedIn() && isValidId(nameKey);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(nameKey) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().nameKey == nameKey &&
+                       incoming().displayName is string &&
+                       incoming().displayName.size() >= 3 && incoming().displayName.size() <= 24 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(nameKey) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().nameKey == nameKey &&
+                       incoming().displayName is string &&
+                       incoming().displayName.size() >= 3 && incoming().displayName.size() <= 24 &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow delete: if isSignedIn() &&
+                       isValidId(nameKey) &&
+                       existing().userId == request.auth.uid;
+    }
+
+    // Global, Weekly, and Monthly Leaderboard Periods
+    // Single-field index on `score` supports Top 100 and exact rank count() queries out-of-the-box.
+    match /leaderboard_periods/{periodId}/entries/{userId} {
+      allow get: if isValidPeriodId(periodId) && isValidId(userId) && isSignedIn();
+      allow list: if isValidPeriodId(periodId) && isSignedIn();
+
+      allow create: if isValidPeriodId(periodId) &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'periodId', 'displayName', 'score', 'xp',
+                         'level', 'completedRounds', 'bestStreak', 'badgeIds',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'periodId', 'displayName', 'photoUrl', 'countryCode', 'score', 'xp',
+                         'level', 'completedRounds', 'bestStreak', 'badgeIds',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLeaderboardEntry(incoming(), periodId, userId) &&
+                       (
+                         incoming().score <= 15000 ||
+                         (
+                           periodId == 'all_time' &&
+                           exists(/databases/$(database)/documents/users/$(userId)) &&
+                           incoming().score <= get(/databases/$(database)/documents/users/$(userId)).data.totalScore
+                         )
+                       ) &&
+                       (
+                         incoming().xp <= 3000 ||
+                         (
+                           periodId == 'all_time' &&
+                           exists(/databases/$(database)/documents/users/$(userId)) &&
+                           'xp' in get(/databases/$(database)/documents/users/$(userId)).data &&
+                           incoming().xp <= get(/databases/$(database)/documents/users/$(userId)).data.xp
+                         )
+                       );
+
+      allow update: if isValidPeriodId(periodId) &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().periodId == existing().periodId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidLeaderboardEntry(incoming(), periodId, userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'photoUrl', 'countryCode', 'score', 'xp', 'level',
+                         'completedRounds', 'bestStreak', 'badgeIds', 'updatedAt'
+                       ]) &&
+                       incoming().score >= existing().score &&
+                       incoming().score <= existing().score + 15000 &&
+                       incoming().xp >= existing().xp &&
+                       incoming().xp <= existing().xp + 3000 &&
+                       incoming().level >= existing().level &&
+                       incoming().completedRounds >= existing().completedRounds &&
+                       incoming().completedRounds <= existing().completedRounds + 1;
+
+      allow delete: if false;
+    }
+  }
+}

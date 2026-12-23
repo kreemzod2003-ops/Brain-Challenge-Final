@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Brain Challenge</string>
+    <string name="tagline_mystery">Enter the Vault of Logic, Riddles &amp; Wit</string>
+    <string name="action_play">Play</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_statistics">Statistics</string>
+    <string name="action_settings">Settings</string>
+    <string name="auth_google_button">Sign in with Google</string>
+    <string name="auth_guest_button">Continue as Guest</string>
+    <string name="auth_email_button">Sign in with Email</string>
+    <string name="auth_local_notice">Sign in with Google to permanently sync your progress and question history across devices, or play locally as Guest.</string>
+</resources>

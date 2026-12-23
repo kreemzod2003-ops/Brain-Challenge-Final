@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">تحدي العقول</string>
+    <string name="tagline_mystery">ادخل خزنة الألغاز والمنطق والذكاء</string>
+    <string name="action_play">ابدأ اللعب</string>
+    <string name="action_continue">متابعة</string>
+    <string name="action_statistics">الإحصائيات</string>
+    <string name="action_settings">الإعدادات</string>
+    <string name="auth_guest_button">المتابعة كضيف</string>
+    <string name="auth_email_button">تسجيل الدخول بالبريد الإلكتروني</string>
+    <string name="auth_local_notice">الوضع المحلي دون اتصال: يتم حفظ التقدم والنقاط والملفات الشخصية على هذا الجهاز بأمان.</string>
+</resources>
