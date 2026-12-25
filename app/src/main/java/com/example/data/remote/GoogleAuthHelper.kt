@@ -14,12 +14,15 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.BuildConfig
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -36,11 +39,39 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-internal fun buildAccountPickerRequest(serverClientId: String): GetCredentialRequest {
+/**
+ * Primary interactive Google Sign-In request using [GetSignInWithGoogleOption].
+ * Lists existing Google accounts already added to the Android device in the native
+ * account chooser dialog, even when One-Tap "Google Sign-in prompts" are disabled
+ * or temporarily suppressed by Play Services cooldown.
+ *
+ * Strictly contains ONE credential option per [GetCredentialRequest].
+ */
+internal fun buildSignInWithGoogleRequest(serverClientId: String): GetCredentialRequest {
+    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = serverClientId)
+        .build()
+    return GetCredentialRequest.Builder()
+        .addCredentialOption(signInOption)
+        .build()
+}
+
+/**
+ * One-Tap Google ID request using [GetGoogleIdOption].
+ * Used for silent startup auto sign-in (`filterByAuthorizedAccounts = true`,
+ * `autoSelectEnabled = true`) and as a secondary fallback when
+ * [GetSignInWithGoogleOption] returns [NoCredentialException].
+ *
+ * Strictly contains ONE credential option per [GetCredentialRequest].
+ */
+internal fun buildOneTapGoogleIdRequest(
+    serverClientId: String,
+    filterByAuthorizedAccounts: Boolean = false,
+    autoSelectEnabled: Boolean = false
+): GetCredentialRequest {
     val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(false)
+        .setFilterByAuthorizedAccounts(filterByAuthorizedAccounts)
         .setServerClientId(serverClientId)
-        .setAutoSelectEnabled(false)
+        .setAutoSelectEnabled(autoSelectEnabled)
         .build()
     return GetCredentialRequest.Builder()
         .addCredentialOption(googleIdOption)
@@ -51,11 +82,22 @@ internal suspend fun requestGoogleCredentialWithPicker(
     serverClientId: String,
     getCredential: suspend (GetCredentialRequest) -> GetCredentialResponse
 ): GetCredentialResponse {
-    // Strictly one GetGoogleIdOption per GetCredentialRequest.
-    // Displays existing Google accounts already on the device in the native
-    // Credential Manager bottom-sheet picker without EVER launching
-    // GetSignInWithGoogleOption, AccountManager.addAccount(), or Android Settings.
-    return getCredential(buildAccountPickerRequest(serverClientId))
+    return try {
+        getCredential(buildSignInWithGoogleRequest(serverClientId))
+    } catch (e: NoCredentialException) {
+        Log.w(
+            "Auth",
+            "GetSignInWithGoogleOption returned NoCredentialException (type=${e.type}): ${e.errorMessage}. Falling back to GetGoogleIdOption.",
+            e
+        )
+        getCredential(
+            buildOneTapGoogleIdRequest(
+                serverClientId = serverClientId,
+                filterByAuthorizedAccounts = false,
+                autoSelectEnabled = false
+            )
+        )
+    }
 }
 
 private suspend fun signInFirebaseWithGoogleResponse(
@@ -89,19 +131,20 @@ fun attemptAutoSignIn(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(R.string.default_web_client_id).trim()
     } catch (_: Exception) {
         onUnauthenticated()
         return
     }
-    val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(true)
-        .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
-        .build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(googleIdOption)
-        .build()
+    if (clientId.isBlank()) {
+        onUnauthenticated()
+        return
+    }
+    val request = buildOneTapGoogleIdRequest(
+        serverClientId = clientId,
+        filterByAuthorizedAccounts = true,
+        autoSelectEnabled = true
+    )
 
     scope.launch {
         try {
@@ -127,18 +170,25 @@ fun onGoogleSignInClicked(
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {},
-    noEligibleAccountMessage: String = "No eligible Google account found for one-tap sign-in on this device.",
-    unsupportedMessage: String = "Google Sign-In via Credential Manager is unavailable on this device."
+    noEligibleAccountMessage: String = "No Google account is available for sign-in on this device. Make sure you are signed into a Google account in device settings, or tap Retry.",
+    unsupportedMessage: String = "Google Sign-In via Credential Manager is unavailable on this device. Please update Google Play services or continue as Guest."
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context")
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(R.string.default_web_client_id).trim()
     } catch (_: Exception) {
         onAuthError("Google Sign-In configuration missing")
         return
+    }
+    if (clientId.isBlank()) {
+        onAuthError("Google Sign-In configuration missing")
+        return
+    }
+    if (BuildConfig.DEBUG) {
+        Log.d("Auth", "Launching interactive Google Sign-In for package=${context.packageName}")
     }
 
     scope.launch {
@@ -149,6 +199,9 @@ fun onGoogleSignInClicked(
             )
             val user = signInFirebaseWithGoogleResponse(response)
             if (user != null) {
+                if (BuildConfig.DEBUG) {
+                    Log.d("Auth", "Firebase Google Sign-In succeeded for uid=${user.uid}")
+                }
                 onAuthSuccess(user)
             } else {
                 onAuthError("Google Sign-In returned an empty user")
@@ -157,10 +210,9 @@ fun onGoogleSignInClicked(
             Log.w("Auth", "Google account picker cancelled or dismissed (type=${e.type}): ${e.errorMessage}", e)
             onAuthCancelled()
         } catch (e: NoCredentialException) {
-            // Do NOT fall back to GetSignInWithGoogleOption or AccountManager.addAccount(),
-            // because those launch Android's "Add Google Account to Device" email screen.
-            Log.w("Auth", "No eligible Google accounts returned by Credential Manager (type=${e.type}): ${e.errorMessage}", e)
-            onAuthError(noEligibleAccountMessage)
+            Log.w("Auth", "No Google accounts available after primary and fallback requests (type=${e.type}): ${e.errorMessage}", e)
+            val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() } ?: "null"
+            onAuthError("NoCredentialException\ntype: ${e.type}\nerrorMessage: $detail")
         } catch (e: GetCredentialUnsupportedException) {
             Log.e("Auth", "Credential Manager unsupported (type=${e.type}): ${e.errorMessage}", e)
             onAuthError(unsupportedMessage)
@@ -172,9 +224,18 @@ fun onGoogleSignInClicked(
         } catch (e: GoogleIdTokenParsingException) {
             Log.e("Auth", "Invalid Google ID token response", e)
             onAuthError(e.localizedMessage ?: "Invalid Google account token")
+        } catch (e: FirebaseAuthException) {
+            Log.e("Auth", "Firebase Auth rejected Google credential (code=${e.errorCode}): ${e.message}", e)
+            onAuthError(e.localizedMessage ?: "Google Sign-In failed (${e.errorCode})")
         } catch (e: GetCredentialException) {
-            Log.e("Auth", "Credential Manager error (type=${e.type}): ${e.errorMessage}", e)
-            onAuthError(e.errorMessage?.toString() ?: e.localizedMessage ?: "Google Sign-In failed")
+            val rawMessage = e.errorMessage?.toString().orEmpty()
+            Log.e("Auth", "Credential Manager error (type=${e.type}): $rawMessage", e)
+            val friendlyMessage = if (rawMessage.contains("28444") || rawMessage.contains("DEVELOPER_ERROR", ignoreCase = true)) {
+                "Google Sign-In configuration mismatch (DEVELOPER_ERROR). Verify package name and SHA-1/SHA-256 fingerprints in Firebase Console."
+            } else {
+                rawMessage.ifBlank { e.localizedMessage ?: "Google Sign-In failed" }
+            }
+            onAuthError(friendlyMessage)
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
             onAuthError(e.localizedMessage ?: "Google Sign-In failed")

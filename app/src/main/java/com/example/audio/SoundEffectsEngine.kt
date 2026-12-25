@@ -8,6 +8,9 @@ import android.media.SoundPool
 import android.os.SystemClock
 import com.example.R
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class GameSoundEvent {
     BUTTON_CLICK,
@@ -54,7 +57,16 @@ class SoundEffectsEngine(context: Context? = null) : GameSoundPlayer {
     private val appContext: Context? = context?.applicationContext
     private val audioManager: AudioManager? =
         appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val audioExecutor: ExecutorService? = if (appContext != null) {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "brain-audio-worker").apply { isDaemon = true }
+        }
+    } else {
+        null
+    }
+    private val isReleased = AtomicBoolean(false)
 
+    @Volatile
     private var soundPool: SoundPool? = null
     private val soundIds = ConcurrentHashMap<GameSoundEvent, Int>()
     private val loadedSoundIds = ConcurrentHashMap.newKeySet<Int>()
@@ -62,6 +74,8 @@ class SoundEffectsEngine(context: Context? = null) : GameSoundPlayer {
     private val lastPlayedAtMs = ConcurrentHashMap<GameSoundEvent, Long>()
 
     private var mediaPlayer: MediaPlayer? = null
+
+    @Volatile
     private var inForeground: Boolean = true
 
     @Volatile
@@ -78,7 +92,23 @@ class SoundEffectsEngine(context: Context? = null) : GameSoundPlayer {
 
     init {
         if (appContext != null) {
-            initSoundPool(appContext)
+            dispatchAudioWork {
+                if (!isReleased.get()) {
+                    initSoundPool(appContext)
+                }
+            }
+        }
+    }
+
+    private fun dispatchAudioWork(block: () -> Unit) {
+        val executor = audioExecutor ?: return
+        if (isReleased.get() || executor.isShutdown) return
+        runCatching {
+            executor.execute {
+                if (!isReleased.get()) {
+                    block()
+                }
+            }
         }
     }
 
@@ -112,13 +142,21 @@ class SoundEffectsEngine(context: Context? = null) : GameSoundPlayer {
         )
 
         resourceMap.forEach { (event, resId) ->
+            if (isReleased.get()) {
+                runCatching { pool.release() }
+                return
+            }
             runCatching {
                 val id = pool.load(ctx, resId, 1)
                 if (id != 0) soundIds[event] = id
             }
         }
 
-        soundPool = pool
+        if (isReleased.get()) {
+            runCatching { pool.release() }
+        } else {
+            soundPool = pool
+        }
     }
 
     private fun canPlayDeviceAudio(): Boolean {
@@ -129,10 +167,11 @@ class SoundEffectsEngine(context: Context? = null) : GameSoundPlayer {
     }
 
     override fun play(event: GameSoundEvent) {
-        if (!isEnabled || !canPlayDeviceAudio()) return
+        if (!isEnabled || isReleased.get()) return
         val pool = soundPool ?: return
         val sampleId = soundIds[event] ?: return
         if (!loadedSoundIds.contains(sampleId)) return
+        if (!canPlayDeviceAudio()) return
 
         val now = runCatching { SystemClock.elapsedRealtime() }.getOrElse { System.currentTimeMillis() }
         val minCooldownMs = when (event) {
@@ -193,16 +232,17 @@ class SoundEffectsEngine(context: Context? = null) : GameSoundPlayer {
         volumeScale = soundVolume.coerceIn(0f, 1f)
         isMusicEnabled = musicEnabled
         musicVolumeScale = musicVolume.coerceIn(0f, 1f)
-        syncMusicPlayback()
+        dispatchAudioWork { syncMusicPlayback() }
     }
 
     override fun setAppInForeground(inForeground: Boolean) {
         this.inForeground = inForeground
-        syncMusicPlayback()
+        dispatchAudioWork { syncMusicPlayback() }
     }
 
     @Synchronized
     private fun syncMusicPlayback() {
+        if (isReleased.get()) return
         val ctx = appContext ?: return
         val shouldPlay = isMusicEnabled &&
             inForeground &&
@@ -229,7 +269,13 @@ class SoundEffectsEngine(context: Context? = null) : GameSoundPlayer {
                         .build()
                 )
             }
-        }.getOrNull()?.also { mediaPlayer = it } ?: return
+        }.getOrNull()?.also {
+            if (isReleased.get()) {
+                runCatching { it.release() }
+                return
+            }
+            mediaPlayer = it
+        } ?: return
 
         runCatching {
             player.setVolume(effectiveVolume, effectiveVolume)
@@ -239,8 +285,23 @@ class SoundEffectsEngine(context: Context? = null) : GameSoundPlayer {
         }
     }
 
-    @Synchronized
     override fun release() {
+        if (!isReleased.compareAndSet(false, true)) return
+        val executor = audioExecutor
+        if (executor != null && !executor.isShutdown) {
+            runCatching {
+                executor.execute { releaseResourcesInternal() }
+            }.onFailure {
+                releaseResourcesInternal()
+            }
+            executor.shutdown()
+        } else {
+            releaseResourcesInternal()
+        }
+    }
+
+    @Synchronized
+    private fun releaseResourcesInternal() {
         runCatching {
             mediaPlayer?.stop()
             mediaPlayer?.release()

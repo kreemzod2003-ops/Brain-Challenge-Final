@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.Public
@@ -37,6 +38,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -63,6 +65,7 @@ import com.example.model.AchievementKey
 import com.example.model.LeaderboardPeriod
 import com.example.model.LeaderboardPeriods
 import com.example.model.LeaderboardPlayerRow
+import com.example.ui.components.EmailLinkSignInDialog
 import com.example.model.LeaderboardSnapshot
 import com.example.model.LeaderboardUiState
 import com.example.ui.components.BrainTopBar
@@ -105,6 +108,11 @@ fun LeaderboardScreen(
     onSelectPeriod: (LeaderboardPeriod) -> Unit,
     onRetry: () -> Unit,
     onGoogleSignInSuccess: (FirebaseUser) -> Unit,
+    onEmailLinkVerified: (FirebaseUser) -> Unit = {},
+    pendingEmailLinkAddress: String = "",
+    incomingEmailSignInLink: String? = null,
+    onSavePendingEmailLink: (String) -> Unit = {},
+    onConsumeIncomingEmailLink: () -> Unit = {},
     onBack: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -223,7 +231,12 @@ fun LeaderboardScreen(
                                 .padding(horizontal = 20.dp)
                         ) {
                             LeaderboardAuthCard(
-                                onGoogleSignInSuccess = onGoogleSignInSuccess
+                                onGoogleSignInSuccess = onGoogleSignInSuccess,
+                                onEmailLinkVerified = onEmailLinkVerified,
+                                pendingEmailLinkAddress = pendingEmailLinkAddress,
+                                incomingEmailSignInLink = incomingEmailSignInLink,
+                                onSavePendingEmailLink = onSavePendingEmailLink,
+                                onConsumeIncomingEmailLink = onConsumeIncomingEmailLink
                             )
                         }
                     }
@@ -858,7 +871,12 @@ private fun CurrentPlayerRankFooter(
 
 @Composable
 private fun LeaderboardAuthCard(
-    onGoogleSignInSuccess: (FirebaseUser) -> Unit
+    onGoogleSignInSuccess: (FirebaseUser) -> Unit,
+    onEmailLinkVerified: (FirebaseUser) -> Unit,
+    pendingEmailLinkAddress: String,
+    incomingEmailSignInLink: String?,
+    onSavePendingEmailLink: (String) -> Unit,
+    onConsumeIncomingEmailLink: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -866,6 +884,9 @@ private fun LeaderboardAuthCard(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isGoogleLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var showEmailVerifyDialog by remember(incomingEmailSignInLink) {
+        mutableStateOf(!incomingEmailSignInLink.isNullOrBlank())
+    }
 
     GlassSurfaceCard(
         cornerRadius = 24.dp,
@@ -913,20 +934,8 @@ private fun LeaderboardAuthCard(
                 textAlign = TextAlign.Center
             )
 
-            if (errorMsg != null) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = errorMsg!!,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = CrimsonWrong,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            Spacer(Modifier.height(18.dp))
-
-            Button(
-                onClick = {
+            val startGoogleSignIn = {
+                if (!isGoogleLoading) {
                     errorMsg = null
                     isGoogleLoading = true
                     onGoogleSignInClicked(
@@ -947,7 +956,36 @@ private fun LeaderboardAuthCard(
                         noEligibleAccountMessage = strings.googleNoEligibleAccountError,
                         unsupportedMessage = strings.googleSignInUnsupportedError
                     )
-                },
+                }
+            }
+
+            if (errorMsg != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = errorMsg!!,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CrimsonWrong,
+                    textAlign = TextAlign.Center
+                )
+                androidx.compose.material3.TextButton(
+                    onClick = startGoogleSignIn,
+                    enabled = !isGoogleLoading,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("leaderboard_google_retry_button")
+                ) {
+                    Text(
+                        text = strings.googleSignInRetryButton,
+                        color = MoltenGold,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            Button(
+                onClick = startGoogleSignIn,
                 enabled = !isGoogleLoading,
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -985,6 +1023,57 @@ private fun LeaderboardAuthCard(
                     }
                 }
             }
+
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedButton(
+                onClick = { showEmailVerifyDialog = true },
+                enabled = !isGoogleLoading,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.2.dp, CyanLogic.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("leaderboard_email_signin_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Email,
+                        contentDescription = null,
+                        tint = CyanLogic,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = strings.leaderboardEmailSignInButton,
+                        color = StarlightWhite,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
         }
+    }
+
+    if (showEmailVerifyDialog) {
+        EmailLinkSignInDialog(
+            initialEmail = pendingEmailLinkAddress,
+            initialVerificationLink = incomingEmailSignInLink,
+            onSavePendingEmail = onSavePendingEmailLink,
+            onVerified = { user ->
+                showEmailVerifyDialog = false
+                onConsumeIncomingEmailLink()
+                onEmailLinkVerified(user)
+            },
+            onDismiss = {
+                showEmailVerifyDialog = false
+                if (!incomingEmailSignInLink.isNullOrBlank()) {
+                    onConsumeIncomingEmailLink()
+                }
+            }
+        )
     }
 }

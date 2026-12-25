@@ -1,15 +1,25 @@
 package com.example.data
 
 import com.example.data.local.ActiveRoundEntity
+import com.example.data.local.AchievementCoinClaimEntity
 import com.example.data.local.AnsweredQuestionEntity
 import com.example.data.local.BrainDao
+import com.example.data.local.CategoryStatsEntity
 import com.example.data.local.CoinDao
+import com.example.data.local.CoinWalletEntity
+import com.example.data.local.DailyCoinClaimEntity
+import com.example.data.local.LoginStreakEntity
 import com.example.data.local.MissionDao
+import com.example.data.local.PlayerInventoryEntity
 import com.example.data.local.PlayerProfileEntity
 import com.example.data.local.PlayerStatsDao
+import com.example.data.local.PlayerStatsEntity
+import com.example.data.local.RoundCoinClaimEntity
 import com.example.data.local.RoundHistoryEntity
 import com.example.data.local.ShopDao
+import com.example.data.local.ShopPurchaseEntity
 import com.example.data.local.ShownQuestionEntity
+import com.example.data.local.StreakCoinClaimEntity
 import com.example.data.local.buildSnapshot
 import com.example.data.local.toDomain
 import com.example.data.local.UserSettings
@@ -532,6 +542,11 @@ class GameRepository(
 
     fun currentAuthenticatedUid(): String? = cloudSync.currentAuthenticatedUid()
 
+    fun isCurrentUserEmailVerified(): Boolean = cloudSync.isCurrentUserEmailVerified()
+
+    suspend fun setPendingEmailLinkAddress(email: String) =
+        settingsStore.setPendingEmailLinkAddress(email)
+
     fun observeLeaderboard(period: LeaderboardPeriod, currentUid: String?): Flow<LeaderboardSnapshot> =
         cloudSync.observeLeaderboard(period, currentUid)
 
@@ -632,7 +647,7 @@ class GameRepository(
 
     suspend fun transferGuestProgressToGoogle(uid: String): Result<Int> {
         val googleProfile = dao.getProfile(uid)?.takeIf { it.isGoogleAccount }
-            ?: return Result.failure(IllegalStateException("Google profile not found for transfer."))
+            ?: return Result.failure(IllegalStateException("Verified account profile not found for transfer."))
         val guestProfile = dao.getProfile(GUEST_PLAYER_ID)
             ?: return Result.success(0)
 
@@ -640,6 +655,21 @@ class GameRepository(
         val guestAnswered = dao.getAnsweredQuestionIds(GUEST_PLAYER_ID).toSet()
         val guestHistory = dao.getRoundHistory(GUEST_PLAYER_ID).sortedBy { it.completedAt }
         val guestActive = dao.getActiveRound(GUEST_PLAYER_ID)
+        val guestWallet = coinDao?.getWallet(GUEST_PLAYER_ID)
+        val guestStreak = coinDao?.getLoginStreak(GUEST_PLAYER_ID)
+        val guestInventory = shopDao?.getInventory(GUEST_PLAYER_ID)
+        val guestStats = playerStatsDao?.getPlayerStats(GUEST_PLAYER_ID)
+        val guestCategoryStats = playerStatsDao?.getCategoryStats(GUEST_PLAYER_ID).orEmpty()
+        val guestAchClaims = coinDao?.getAchievementClaims(GUEST_PLAYER_ID).orEmpty()
+        val guestDailyClaims = coinDao?.getClaimedDates(GUEST_PLAYER_ID).orEmpty()
+        val guestRoundClaims = coinDao?.getClaimedRoundNumbers(GUEST_PLAYER_ID).orEmpty()
+        val guestPurchases = shopDao?.getPurchases(GUEST_PLAYER_ID).orEmpty()
+        val dailyPeriodId = MissionPeriods.dailyPeriodIdFor(todayDateProvider())
+        val weeklyPeriodId = weeklyPeriodProvider()
+        val guestDailyMissionProg = missionDao?.getProgress(GUEST_PLAYER_ID, dailyPeriodId)
+        val guestWeeklyMissionProg = missionDao?.getProgress(GUEST_PLAYER_ID, weeklyPeriodId)
+        val guestDailyMissionClaims = missionDao?.getClaims(GUEST_PLAYER_ID, dailyPeriodId).orEmpty()
+        val guestWeeklyMissionClaims = missionDao?.getClaims(GUEST_PLAYER_ID, weeklyPeriodId).orEmpty()
 
         val hasAnyData = guestProfile.completedRounds > 0 ||
             guestProfile.totalScore > 0 ||
@@ -647,7 +677,20 @@ class GameRepository(
             guestShown.isNotEmpty() ||
             guestAnswered.isNotEmpty() ||
             guestHistory.isNotEmpty() ||
-            guestActive != null
+            guestActive != null ||
+            (guestWallet != null && (guestWallet.balance > 0L || guestWallet.lifetimeEarned > 0L)) ||
+            (guestStreak != null && (guestStreak.currentStreak > 0 || guestStreak.longestStreak > 0)) ||
+            (guestInventory != null && (
+                guestInventory.ownedItemIdsCsv.isNotBlank() ||
+                    guestInventory.hintCount > 0 ||
+                    guestInventory.removeTwoCount > 0 ||
+                    guestInventory.extraTimeCount > 0
+                )) ||
+            guestAchClaims.isNotEmpty() ||
+            (guestStats != null && (guestStats.totalPlayTimeMs > 0L || guestStats.liveCorrectCount > 0 || guestStats.liveWrongCount > 0)) ||
+            guestCategoryStats.any { it.correctCount > 0 || it.wrongCount > 0 } ||
+            guestDailyMissionProg != null ||
+            guestWeeklyMissionProg != null
         if (!hasAnyData) return Result.success(0)
 
         // 1. Merge question history (union preserves strict zero-repeat guarantee)
@@ -726,7 +769,25 @@ class GameRepository(
         val allSeenAfter = getExcludedQuestionIds(uid)
         val allAnsweredAfter = dao.getAnsweredQuestionIds(uid).toSet()
 
+        val nowMs = System.currentTimeMillis()
+        val emailPrefix = googleProfile.email?.substringBefore("@")?.trim().orEmpty()
+        val isGenericTargetName = googleProfile.displayName.isBlank() ||
+            googleProfile.displayName.equals("Challenger", ignoreCase = true) ||
+            (emailPrefix.isNotBlank() && googleProfile.displayName.equals(emailPrefix, ignoreCase = true))
+        val guestCustomName = guestProfile.displayName.trim().takeIf {
+            it.isNotBlank() &&
+                !it.equals("Guest Challenger", ignoreCase = true) &&
+                it != "ضيف التحدي" &&
+                it != "متحدٍ ضيف"
+        }
+        val mergedDisplayName = if (isGenericTargetName && guestCustomName != null) {
+            guestCustomName
+        } else {
+            googleProfile.displayName
+        }
+
         val tempMerged = googleProfile.copy(
+            displayName = mergedDisplayName,
             highestRoundScore = mergedHigh,
             totalScore = mergedTotalScore,
             xp = mergedXp,
@@ -736,7 +797,15 @@ class GameRepository(
             totalCorrect = mergedCorrect,
             totalWrong = mergedWrong,
             bestStreak = mergedBestStreak,
-            lastPlayedAt = System.currentTimeMillis()
+            lastPlayedAt = nowMs,
+            countryCode = googleProfile.countryCode ?: guestProfile.countryCode,
+            coverId = googleProfile.coverId ?: guestProfile.coverId,
+            customAvatarUri = googleProfile.customAvatarUri ?: guestProfile.customAvatarUri,
+            customCoverUri = googleProfile.customCoverUri ?: guestProfile.customCoverUri,
+            profileSetupCompleted = googleProfile.profileSetupCompleted ||
+                guestProfile.profileSetupCompleted ||
+                !googleProfile.countryCode.isNullOrBlank() ||
+                !guestProfile.countryCode.isNullOrBlank()
         )
         val mergedBadges = mergedBadgeList(
             profile = tempMerged,
@@ -746,7 +815,7 @@ class GameRepository(
         val finalProfile = tempMerged.copy(unlockedBadgeIdsCsv = mergedBadges.joinToString(","))
         dao.upsertProfile(finalProfile)
 
-        // 3. Preserve active unfinished round if further along than Google's
+        // 3. Preserve active unfinished round if further along than target account's
         val googleActive = dao.getActiveRound(uid)
         val chosenActive = pickBestActiveRound(
             localActive = guestActive?.copy(playerId = uid),
@@ -757,7 +826,196 @@ class GameRepository(
             dao.upsertActiveRound(chosenActive)
         }
 
-        // 4. Push merged state to Cloud Firestore & leaderboards with write-once anti-cheat receipts
+        // 4. Transfer coins, streaks, achievements, purchases/inventory, missions, and statistics
+        if (coinDao != null) {
+            guestDailyClaims.forEach { dateIso ->
+                coinDao.insertDailyClaimIgnore(
+                    DailyCoinClaimEntity(
+                        playerId = uid,
+                        dateIso = dateIso,
+                        coinsAwarded = CoinDao.DAILY_CHALLENGE_COIN_AMOUNT,
+                        claimedAt = nowMs
+                    )
+                )
+            }
+            guestRoundClaims.filter { it >= 1 }.forEach { roundNum ->
+                coinDao.insertRoundClaimIgnore(
+                    RoundCoinClaimEntity(
+                        playerId = uid,
+                        roundNumber = roundNum,
+                        submissionId = "guest_transfer_round_$roundNum",
+                        coinsAwarded = CoinDao.NORMAL_ROUND_COIN_AMOUNT,
+                        claimedAt = nowMs
+                    )
+                )
+            }
+            if (guestWallet != null && (guestWallet.balance > 0L || guestWallet.lifetimeEarned > 0L || guestWallet.lifetimeSpent > 0L)) {
+                val existingWallet = coinDao.getWallet(uid) ?: CoinWalletEntity(playerId = uid)
+                coinDao.upsertWallet(
+                    CoinWalletEntity(
+                        playerId = uid,
+                        balance = existingWallet.balance.coerceAtLeast(0L) + guestWallet.balance.coerceAtLeast(0L),
+                        lifetimeEarned = existingWallet.lifetimeEarned.coerceAtLeast(0L) + guestWallet.lifetimeEarned.coerceAtLeast(0L),
+                        lifetimeSpent = existingWallet.lifetimeSpent.coerceAtLeast(0L) + guestWallet.lifetimeSpent.coerceAtLeast(0L),
+                        updatedAt = nowMs
+                    )
+                )
+                coinDao.upsertWallet(CoinWalletEntity(playerId = GUEST_PLAYER_ID, balance = 0L, lifetimeEarned = 0L, lifetimeSpent = 0L, updatedAt = nowMs))
+            }
+            if (guestStreak != null && (guestStreak.currentStreak > 0 || guestStreak.longestStreak > 0 || !guestStreak.lastClaimDate.isNullOrBlank())) {
+                val existingStreak = coinDao.getLoginStreak(uid)
+                val mergedLongest = maxOf(existingStreak?.longestStreak ?: 0, guestStreak.longestStreak)
+                val localDate = existingStreak?.lastClaimDate
+                val guestDate = guestStreak.lastClaimDate
+                val pickGuestDate = when {
+                    localDate.isNullOrBlank() && !guestDate.isNullOrBlank() -> true
+                    !localDate.isNullOrBlank() && !guestDate.isNullOrBlank() -> (DailyLoginStreakRules.daysBetween(localDate, guestDate) ?: 0) > 0
+                    else -> false
+                }
+                val mergedStreakEntity = if (pickGuestDate) {
+                    LoginStreakEntity(
+                        playerId = uid,
+                        currentStreak = guestStreak.currentStreak,
+                        longestStreak = maxOf(mergedLongest, guestStreak.currentStreak),
+                        lastClaimDate = guestDate,
+                        lastClaimDay = guestStreak.lastClaimDay,
+                        updatedAt = nowMs
+                    )
+                } else {
+                    val bestCurrent = maxOf(existingStreak?.currentStreak ?: 0, guestStreak.currentStreak)
+                    LoginStreakEntity(
+                        playerId = uid,
+                        currentStreak = bestCurrent,
+                        longestStreak = maxOf(mergedLongest, bestCurrent),
+                        lastClaimDate = localDate ?: guestDate,
+                        lastClaimDay = maxOf(existingStreak?.lastClaimDay ?: 0, guestStreak.lastClaimDay),
+                        updatedAt = nowMs
+                    )
+                }
+                coinDao.upsertLoginStreak(mergedStreakEntity)
+                coinDao.upsertLoginStreak(LoginStreakEntity(playerId = GUEST_PLAYER_ID, updatedAt = nowMs))
+            }
+            guestAchClaims.forEach { claim ->
+                coinDao.insertAchievementClaimIgnore(
+                    AchievementCoinClaimEntity(
+                        playerId = uid,
+                        achievementId = claim.achievementId,
+                        requiredCorrect = claim.requiredCorrect,
+                        coinsAwarded = claim.coinsAwarded,
+                        claimedAt = claim.claimedAt
+                    )
+                )
+            }
+        }
+
+        var mergedInventoryDomain: PlayerShopInventory? = null
+        if (shopDao != null && (guestInventory != null || guestPurchases.isNotEmpty())) {
+            guestPurchases.forEach { purchase ->
+                val transferredId = "guest_${uid}_${purchase.purchaseId}".take(128)
+                shopDao.insertPurchaseIgnore(
+                    ShopPurchaseEntity(
+                        purchaseId = transferredId,
+                        playerId = uid,
+                        itemId = purchase.itemId,
+                        pricePaid = purchase.pricePaid,
+                        quantity = purchase.quantity,
+                        purchasedAt = purchase.purchasedAt
+                    )
+                )
+            }
+            if (guestInventory != null) {
+                val existingInv = shopDao.getInventory(uid) ?: PlayerInventoryEntity(playerId = uid)
+                val mergedOwned = (
+                    ShopDao.parseOwnedIds(existingInv.ownedItemIdsCsv) +
+                        ShopDao.parseOwnedIds(guestInventory.ownedItemIdsCsv)
+                    ).filter { it.isNotBlank() }.sorted()
+                val mergedEntity = PlayerInventoryEntity(
+                    playerId = uid,
+                    hintCount = existingInv.hintCount.coerceAtLeast(0) + guestInventory.hintCount.coerceAtLeast(0),
+                    removeTwoCount = existingInv.removeTwoCount.coerceAtLeast(0) + guestInventory.removeTwoCount.coerceAtLeast(0),
+                    extraTimeCount = existingInv.extraTimeCount.coerceAtLeast(0) + guestInventory.extraTimeCount.coerceAtLeast(0),
+                    ownedItemIdsCsv = mergedOwned.joinToString(","),
+                    equippedAvatarId = existingInv.equippedAvatarId?.takeIf { it in mergedOwned }
+                        ?: guestInventory.equippedAvatarId?.takeIf { it in mergedOwned },
+                    equippedFrameId = existingInv.equippedFrameId?.takeIf { it in mergedOwned }
+                        ?: guestInventory.equippedFrameId?.takeIf { it in mergedOwned },
+                    equippedTitleId = existingInv.equippedTitleId?.takeIf { it in mergedOwned }
+                        ?: guestInventory.equippedTitleId?.takeIf { it in mergedOwned },
+                    equippedBannerId = existingInv.equippedBannerId?.takeIf { it in mergedOwned }
+                        ?: guestInventory.equippedBannerId?.takeIf { it in mergedOwned },
+                    updatedAt = nowMs
+                )
+                shopDao.upsertInventory(mergedEntity)
+                shopDao.upsertInventory(PlayerInventoryEntity(playerId = GUEST_PLAYER_ID, updatedAt = nowMs))
+                mergedInventoryDomain = PlayerShopInventory(
+                    playerId = uid,
+                    hintCount = mergedEntity.hintCount,
+                    removeTwoCount = mergedEntity.removeTwoCount,
+                    extraTimeCount = mergedEntity.extraTimeCount,
+                    ownedItemIds = mergedOwned.toSet(),
+                    equippedAvatarId = mergedEntity.equippedAvatarId,
+                    equippedFrameId = mergedEntity.equippedFrameId,
+                    equippedTitleId = mergedEntity.equippedTitleId,
+                    equippedBannerId = mergedEntity.equippedBannerId,
+                    updatedAtMs = mergedEntity.updatedAt
+                )
+            }
+        }
+
+        if (missionDao != null) {
+            listOfNotNull(guestDailyMissionProg, guestWeeklyMissionProg).forEach { prog ->
+                missionDao.mergeRemoteProgress(uid, prog.toDomain(), nowMs)
+            }
+            val claimsToMerge = (guestDailyMissionClaims + guestWeeklyMissionClaims).map {
+                Triple(it.periodId, it.missionId, it.claimedAt)
+            }
+            if (claimsToMerge.isNotEmpty()) {
+                missionDao.mergeRemoteClaims(uid, claimsToMerge, nowMs)
+            }
+        }
+
+        var mergedStatsSnapshot: PlayerStatisticsSnapshot? = null
+        if (playerStatsDao != null && (guestStats != null || guestCategoryStats.isNotEmpty())) {
+            if (guestStats != null) {
+                val existingStats = playerStatsDao.getPlayerStats(uid) ?: PlayerStatsEntity(playerId = uid)
+                playerStatsDao.upsertPlayerStats(
+                    PlayerStatsEntity(
+                        playerId = uid,
+                        totalPlayTimeMs = existingStats.totalPlayTimeMs.coerceAtLeast(0L) + guestStats.totalPlayTimeMs.coerceAtLeast(0L),
+                        liveCorrectCount = existingStats.liveCorrectCount.coerceAtLeast(0) + guestStats.liveCorrectCount.coerceAtLeast(0),
+                        liveWrongCount = existingStats.liveWrongCount.coerceAtLeast(0) + guestStats.liveWrongCount.coerceAtLeast(0),
+                        updatedAt = nowMs
+                    )
+                )
+                playerStatsDao.upsertPlayerStats(PlayerStatsEntity(playerId = GUEST_PLAYER_ID, updatedAt = nowMs))
+            }
+            guestCategoryStats.forEach { cat ->
+                if (cat.correctCount > 0 || cat.wrongCount > 0) {
+                    val existingCat = playerStatsDao.getCategoryStat(uid, cat.categoryKey)
+                    playerStatsDao.upsertCategoryStat(
+                        CategoryStatsEntity(
+                            playerId = uid,
+                            categoryKey = cat.categoryKey,
+                            correctCount = (existingCat?.correctCount ?: 0) + cat.correctCount.coerceAtLeast(0),
+                            wrongCount = (existingCat?.wrongCount ?: 0) + cat.wrongCount.coerceAtLeast(0),
+                            updatedAt = nowMs
+                        )
+                    )
+                    playerStatsDao.upsertCategoryStat(
+                        CategoryStatsEntity(
+                            playerId = GUEST_PLAYER_ID,
+                            categoryKey = cat.categoryKey,
+                            correctCount = 0,
+                            wrongCount = 0,
+                            updatedAt = nowMs
+                        )
+                    )
+                }
+            }
+            mergedStatsSnapshot = playerStatsDao.getSnapshot(uid)
+        }
+
+        // 5. Push merged state to Cloud Firestore & leaderboards with write-once anti-cheat receipts
         if (isCloudActive(finalProfile)) {
             cloudSync.pushProfile(uid, finalProfile)
             if (allSeenAfter.isNotEmpty() || allAnsweredAfter.isNotEmpty()) {
@@ -784,10 +1042,12 @@ class GameRepository(
                     )
                 )
             }
+            mergedInventoryDomain?.let { cloudSync.pushShopInventory(uid, it) }
+            mergedStatsSnapshot?.let { cloudSync.pushPlayerStatistics(uid, it) }
             cloudSync.syncLeaderboardIdentity(uid, finalProfile, mergedBadges)
         }
 
-        // 5. Clear local guest progress after successful transfer so it can never be double-counted
+        // 6. Clear local guest progress after successful transfer so it can never be double-counted
         clearLocalProfileData(GUEST_PLAYER_ID)
 
         return Result.success(roundsToTransfer.size)
@@ -1035,7 +1295,7 @@ class GameRepository(
             isGuest = false,
             isGoogleAccount = true
         )
-        if (cloudSync.currentAuthenticatedUid() != uid) {
+        if (cloudSync.currentAuthenticatedUid() != uid || !cloudSync.isCurrentUserEmailVerified()) {
             return localProfile
         }
 
@@ -1147,11 +1407,11 @@ class GameRepository(
         if (chosenActive != null) {
             cloudSync.pushActiveRound(uid, chosenActive)
         }
+        val badges = mergedBadgeList(mergedProfile, mergedProfile.unlockedBadgeIdsCsv, mergedShown.size)
         localHistory
             .filter { it.roundNumber !in remoteRounds }
             .forEach { cloudSync.pushRoundHistoryItem(uid, it) }
 
-        val badges = mergedBadgeList(mergedProfile, mergedProfile.unlockedBadgeIdsCsv, mergedShown.size)
         cloudSync.syncLeaderboardIdentity(uid, mergedProfile, badges)
 
         cloudSync.pullCoinSnapshot(uid).getOrNull()?.let { remoteCoins ->
@@ -1858,7 +2118,9 @@ class GameRepository(
     }
 
     private fun isCloudActive(profile: PlayerProfileEntity): Boolean =
-        profile.isGoogleAccount && cloudSync.currentAuthenticatedUid() == profile.playerId
+        profile.isGoogleAccount &&
+            cloudSync.currentAuthenticatedUid() == profile.playerId &&
+            cloudSync.isCurrentUserEmailVerified()
 
     companion object {
         const val GUEST_PLAYER_ID = "guest_default"

@@ -49,6 +49,7 @@ data class RoundLeaderboardSubmission(
 
 interface CloudSyncGateway {
     fun currentAuthenticatedUid(): String?
+    fun isCurrentUserEmailVerified(): Boolean = currentAuthenticatedUid() != null
     suspend fun pullPlayerSnapshot(uid: String): Result<RemotePlayerSnapshot>
     suspend fun pullCoinSnapshot(uid: String): Result<RemoteCoinSnapshot>
     suspend fun claimDailyChallengeCoins(uid: String, dateIso: String): Result<Boolean>
@@ -117,6 +118,7 @@ interface CloudSyncGateway {
 
 object NoOpCloudSyncGateway : CloudSyncGateway {
     override fun currentAuthenticatedUid(): String? = null
+    override fun isCurrentUserEmailVerified(): Boolean = false
     override suspend fun pullPlayerSnapshot(uid: String): Result<RemotePlayerSnapshot> =
         Result.success(
             RemotePlayerSnapshot(

@@ -27,7 +27,8 @@ data class UserSettings(
     val lastDailyChallengeDate: String = "",
     val dailyChallengeProgressByPlayer: Map<String, String> = emptyMap(),
     val coinWalletsByPlayer: Map<String, String> = emptyMap(),
-    val userSignedOut: Boolean = false
+    val userSignedOut: Boolean = false,
+    val pendingEmailLinkAddress: String = ""
 )
 
 interface UserSettingsStore {
@@ -44,6 +45,7 @@ interface UserSettingsStore {
     suspend fun setDailyChallengeProgress(playerId: String, encodedProgress: String)
     suspend fun setCoinWallet(playerId: String, encodedWallet: String)
     suspend fun setUserSignedOut(signedOut: Boolean)
+    suspend fun setPendingEmailLinkAddress(email: String) {}
 }
 
 class SettingsDataStore(private val context: Context) : UserSettingsStore {
@@ -59,6 +61,7 @@ class SettingsDataStore(private val context: Context) : UserSettingsStore {
         val LANGUAGE_CODE = stringPreferencesKey("app_language")
         val DAILY_CHALLENGE_DATE = stringPreferencesKey("daily_challenge_date")
         val USER_SIGNED_OUT = booleanPreferencesKey("user_signed_out")
+        val PENDING_EMAIL_LINK_ADDRESS = stringPreferencesKey("pending_email_link_address")
         const val DAILY_PROGRESS_PREFIX = "daily_progress_"
         const val COIN_WALLET_PREFIX = "coin_wallet_"
 
@@ -100,7 +103,8 @@ class SettingsDataStore(private val context: Context) : UserSettingsStore {
             lastDailyChallengeDate = prefs[Keys.DAILY_CHALLENGE_DATE] ?: "",
             dailyChallengeProgressByPlayer = progressMap,
             coinWalletsByPlayer = coinWalletsMap,
-            userSignedOut = prefs[Keys.USER_SIGNED_OUT] ?: false
+            userSignedOut = prefs[Keys.USER_SIGNED_OUT] ?: false,
+            pendingEmailLinkAddress = prefs[Keys.PENDING_EMAIL_LINK_ADDRESS] ?: ""
         )
     }
 
@@ -164,5 +168,16 @@ class SettingsDataStore(private val context: Context) : UserSettingsStore {
 
     override suspend fun setUserSignedOut(signedOut: Boolean) {
         context.brainDataStore.edit { it[Keys.USER_SIGNED_OUT] = signedOut }
+    }
+
+    override suspend fun setPendingEmailLinkAddress(email: String) {
+        context.brainDataStore.edit { prefs ->
+            val clean = email.trim().lowercase(java.util.Locale.US)
+            if (clean.isBlank()) {
+                prefs.remove(Keys.PENDING_EMAIL_LINK_ADDRESS)
+            } else {
+                prefs[Keys.PENDING_EMAIL_LINK_ADDRESS] = clean
+            }
+        }
     }
 }

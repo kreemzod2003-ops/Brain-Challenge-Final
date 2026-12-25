@@ -44,6 +44,8 @@ import com.example.model.ShopItemType
 import com.example.model.ShopPurchaseResult
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -54,8 +56,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -69,7 +73,7 @@ data class AppOverviewState(
     val allProfiles: List<PlayerProfileEntity> = emptyList(),
     val activeRound: ActiveRoundEntity? = null,
     val seenQuestionCount: Int = 0,
-    val totalQuestions: Int = QuestionBank.totalQuestionCount(),
+    val totalQuestions: Int = 0,
     val roundHistory: List<RoundHistoryEntity> = emptyList(),
     val settings: UserSettings = UserSettings(),
     val dailyChallengeProgress: DailyChallengeProgress = DailyChallengeProgress.emptyFor(
@@ -189,11 +193,21 @@ data class PendingGuestTransfer(
 class GameViewModel(
     private val repository: GameRepository,
     val soundEngine: GameSoundPlayer,
-    val hapticEngine: HapticFeedbackPlayer = HapticFeedbackEngine()
+    val hapticEngine: HapticFeedbackPlayer = HapticFeedbackEngine(),
+    private val workDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
+
+    private data class AudioConfigKey(
+        val soundEnabled: Boolean,
+        val soundVolume: Float,
+        val musicEnabled: Boolean,
+        val musicVolume: Float
+    )
 
     private var timerJob: Job? = null
     private var lastAutoSyncAtMs: Long = 0L
+    @Volatile
+    private var lastAppliedAudioConfig: AudioConfigKey? = null
 
     private val _pendingGuestTransfer = MutableStateFlow<PendingGuestTransfer?>(null)
     val pendingGuestTransfer: StateFlow<PendingGuestTransfer?> = _pendingGuestTransfer.asStateFlow()
@@ -263,7 +277,7 @@ class GameViewModel(
                 flowOf(PlayerStatisticsSnapshot())
             } else {
                 if (backfilledStatsPlayerIds.add(profile.playerId)) {
-                    viewModelScope.launch {
+                    viewModelScope.launch(workDispatcher) {
                         repository.backfillLegacyStatisticsIfNeeded(profile.playerId)
                     }
                 }
@@ -327,12 +341,21 @@ class GameViewModel(
         }
     ) { profile, profiles, activeRound, seenCount, tail ->
         val (history, settings, wallet, claimedToday, streakState, shopInventory, claimedAchievements, missionsOverview, statsSnapshot) = tail
-        soundEngine.updateAudioConfig(
+        val nextAudioConfig = AudioConfigKey(
             soundEnabled = settings.soundEnabled,
             soundVolume = settings.soundVolume,
             musicEnabled = settings.musicEnabled,
             musicVolume = settings.musicVolume
         )
+        if (lastAppliedAudioConfig != nextAudioConfig) {
+            lastAppliedAudioConfig = nextAudioConfig
+            soundEngine.updateAudioConfig(
+                soundEnabled = settings.soundEnabled,
+                soundVolume = settings.soundVolume,
+                musicEnabled = settings.musicEnabled,
+                musicVolume = settings.musicVolume
+            )
+        }
         hapticEngine.isEnabled = settings.hapticsEnabled
         val dailyProgress = if (profile != null) {
             repository.dailyProgressFromSettings(settings, profile.playerId)
@@ -378,7 +401,8 @@ class GameViewModel(
             missionsOverview = missionsOverview,
             playerStatistics = playerStatsOverview
         )
-    }.stateIn(
+    }.flowOn(workDispatcher)
+        .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = AppOverviewState()
@@ -390,14 +414,24 @@ class GameViewModel(
     private val _leaderboardRetryTick = MutableStateFlow(0)
 
     val leaderboardState: StateFlow<LeaderboardUiState> = combine(
-        overviewState.map { it.activeProfile },
+        overviewState
+            .map { it.activeProfile }
+            .distinctUntilChanged { old, new ->
+                old?.playerId == new?.playerId && old?.isGoogleAccount == new?.isGoogleAccount
+            },
         _selectedLeaderboardPeriod,
         _leaderboardRetryTick
     ) { profile, period, _ ->
         profile to period
     }.flatMapLatest { (profile, period) ->
         val signedUid = repository.currentAuthenticatedUid()
-        if (profile == null || !profile.isGoogleAccount || signedUid != profile.playerId) {
+        if (
+            profile == null ||
+            !profile.isGoogleAccount ||
+            signedUid.isNullOrBlank() ||
+            signedUid != profile.playerId ||
+            !repository.isCurrentUserEmailVerified()
+        ) {
             flowOf(LeaderboardUiState.AuthRequired)
         } else {
             repository.observeLeaderboard(period, signedUid)
@@ -485,6 +519,46 @@ class GameViewModel(
                     summary = guestSummary
                 )
             }
+            _leaderboardRetryTick.update { it + 1 }
+            onSignedIn()
+        }
+    }
+
+    fun savePendingEmailLinkAddress(email: String) {
+        viewModelScope.launch {
+            repository.setPendingEmailLinkAddress(email)
+        }
+    }
+
+    fun clearPendingEmailLinkAddress() {
+        viewModelScope.launch {
+            repository.setPendingEmailLinkAddress("")
+        }
+    }
+
+    fun signInWithVerifiedEmailUser(
+        uid: String,
+        displayName: String?,
+        email: String?,
+        onSignedIn: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            playButtonTap()
+            if (!repository.isCurrentUserEmailVerified() || repository.currentAuthenticatedUid() != uid) {
+                return@launch
+            }
+            val guestSummary = repository.getGuestTransferSummary()
+            repository.signInWithGoogleAccount(uid, displayName, email, photoUrl = null)
+            repository.setPendingEmailLinkAddress("")
+            val transferResult = repository.transferGuestProgressToGoogle(uid)
+            transferResult.onSuccess { transferredRounds ->
+                if (guestSummary != null || transferredRounds > 0) {
+                    soundEngine.playAchievement()
+                    hapticEngine.vibrateAchievement()
+                    _guestTransferResult.value = transferredRounds
+                }
+            }
+            lastAutoSyncAtMs = System.currentTimeMillis()
             _leaderboardRetryTick.update { it + 1 }
             onSignedIn()
         }

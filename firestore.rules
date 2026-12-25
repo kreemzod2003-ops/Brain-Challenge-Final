@@ -23,6 +23,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function hasVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -1108,6 +1112,7 @@ service cloud.firestore {
       allow create: if isValidPeriodId(periodId) &&
                        isValidId(userId) &&
                        isOwner(userId) &&
+                       hasVerifiedEmail() &&
                        incoming().keys().hasAll([
                          'userId', 'periodId', 'displayName', 'score', 'xp',
                          'level', 'completedRounds', 'bestStreak', 'badgeIds',
@@ -1140,6 +1145,7 @@ service cloud.firestore {
       allow update: if isValidPeriodId(periodId) &&
                        isValidId(userId) &&
                        isOwner(userId) &&
+                       hasVerifiedEmail() &&
                        incoming().userId == existing().userId &&
                        incoming().periodId == existing().periodId &&
                        incoming().createdAt == existing().createdAt &&

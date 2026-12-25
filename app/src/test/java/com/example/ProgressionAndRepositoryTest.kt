@@ -3,17 +3,37 @@ package com.example
 import com.example.data.GameRepository
 import com.example.data.RoundLaunchResult
 import com.example.data.RoundPlayMode
+import com.example.data.local.AchievementCoinClaimEntity
 import com.example.data.local.ActiveRoundEntity
 import com.example.data.local.AnsweredQuestionEntity
 import com.example.data.local.BrainDao
+import com.example.data.local.CategoryStatsEntity
+import com.example.data.local.CoinDao
+import com.example.data.local.CoinWalletEntity
+import com.example.data.local.DailyCoinClaimEntity
+import com.example.data.local.DaoNameChangeOutcome
+import com.example.data.local.DaoPurchaseOutcome
+import com.example.data.local.LoginStreakEntity
+import com.example.data.local.MissionCoinClaimEntity
+import com.example.data.local.MissionDao
+import com.example.data.local.MissionProgressEntity
+import com.example.data.local.PlayerInventoryEntity
 import com.example.data.local.PlayerProfileEntity
+import com.example.data.local.PlayerStatsDao
+import com.example.data.local.PlayerStatsEntity
+import com.example.data.local.RoundCoinClaimEntity
 import com.example.data.local.RoundHistoryEntity
+import com.example.data.local.ShopDao
+import com.example.data.local.ShopPurchaseEntity
 import com.example.data.local.ShownQuestionEntity
+import com.example.data.local.StreakCoinClaimEntity
 import com.example.data.local.UserSettings
 import com.example.data.local.UserSettingsStore
+import com.example.data.local.buildSnapshot
 import com.example.data.questions.QuestionBank
 import com.example.data.RemoteStreakSnapshot
 import com.example.data.remote.CloudSyncGateway
+import com.example.data.remote.EmailLinkAuthHelper
 import com.example.data.remote.RemoteCoinSnapshot
 import com.example.data.remote.RemotePlayerSnapshot
 import com.example.data.remote.RoundLeaderboardSubmission
@@ -190,6 +210,7 @@ class ProgressionAndRepositoryTest {
 
     private class FakeCloudSyncGateway : CloudSyncGateway {
         var signedInUid: String? = null
+        var emailVerified: Boolean = true
         val profiles = mutableMapOf<String, PlayerProfileEntity>()
         val shownByUid = mutableMapOf<String, MutableSet<Int>>()
         val answeredByUid = mutableMapOf<String, MutableSet<Int>>()
@@ -197,6 +218,8 @@ class ProgressionAndRepositoryTest {
         val roundHistories = mutableMapOf<String, MutableMap<Int, RoundHistoryEntity>>()
 
         override fun currentAuthenticatedUid(): String? = signedInUid
+
+        override fun isCurrentUserEmailVerified(): Boolean = emailVerified && signedInUid != null
 
         override suspend fun pullPlayerSnapshot(uid: String): Result<RemotePlayerSnapshot> {
             return Result.success(
@@ -1155,5 +1178,289 @@ class ProgressionAndRepositoryTest {
 
         repo.signOut()
         assertTrue(settings.settingsFlow.first().userSignedOut)
+    }
+
+    private class FakeCoinDao : CoinDao {
+        private val wallets = MutableStateFlow<Map<String, CoinWalletEntity>>(emptyMap())
+        private val dailyClaims = mutableMapOf<String, MutableSet<DailyCoinClaimEntity>>()
+        private val roundClaims = mutableMapOf<String, MutableSet<RoundCoinClaimEntity>>()
+        private val streaks = MutableStateFlow<Map<String, LoginStreakEntity>>(emptyMap())
+        private val streakClaims = mutableMapOf<String, MutableSet<StreakCoinClaimEntity>>()
+        private val achClaims = MutableStateFlow<Map<String, List<AchievementCoinClaimEntity>>>(emptyMap())
+
+        override fun observeWallet(playerId: String): Flow<CoinWalletEntity?> = wallets.map { it[playerId] }
+        override suspend fun getWallet(playerId: String): CoinWalletEntity? = wallets.value[playerId]
+        override suspend fun upsertWallet(wallet: CoinWalletEntity) { wallets.value = wallets.value + (wallet.playerId to wallet) }
+        override fun observeDailyClaims(playerId: String): Flow<List<DailyCoinClaimEntity>> = MutableStateFlow(dailyClaims[playerId]?.toList().orEmpty())
+        override suspend fun getClaimedDates(playerId: String): List<String> = dailyClaims[playerId]?.map { it.dateIso }.orEmpty()
+        override suspend fun hasClaimedDateCount(playerId: String, dateIso: String): Int = dailyClaims[playerId]?.count { it.dateIso == dateIso } ?: 0
+        override suspend fun insertDailyClaimIgnore(claim: DailyCoinClaimEntity): Long {
+            val set = dailyClaims.getOrPut(claim.playerId) { mutableSetOf() }
+            if (set.any { it.dateIso == claim.dateIso }) return -1L
+            set.add(claim); return 1L
+        }
+        override fun observeRoundClaims(playerId: String): Flow<List<RoundCoinClaimEntity>> = MutableStateFlow(roundClaims[playerId]?.toList().orEmpty())
+        override suspend fun getClaimedRoundNumbers(playerId: String): List<Int> = roundClaims[playerId]?.map { it.roundNumber }.orEmpty()
+        override suspend fun hasClaimedRoundCount(playerId: String, roundNumber: Int): Int = roundClaims[playerId]?.count { it.roundNumber == roundNumber } ?: 0
+        override suspend fun insertRoundClaimIgnore(claim: RoundCoinClaimEntity): Long {
+            val set = roundClaims.getOrPut(claim.playerId) { mutableSetOf() }
+            if (set.any { it.roundNumber == claim.roundNumber }) return -1L
+            set.add(claim); return 1L
+        }
+        override fun observeLoginStreak(playerId: String): Flow<LoginStreakEntity?> = streaks.map { it[playerId] }
+        override suspend fun getLoginStreak(playerId: String): LoginStreakEntity? = streaks.value[playerId]
+        override suspend fun upsertLoginStreak(streak: LoginStreakEntity) { streaks.value = streaks.value + (streak.playerId to streak) }
+        override suspend fun getClaimedStreakDates(playerId: String): List<String> = streakClaims[playerId]?.map { it.dateIso }.orEmpty()
+        override suspend fun hasClaimedStreakDateCount(playerId: String, dateIso: String): Int = streakClaims[playerId]?.count { it.dateIso == dateIso } ?: 0
+        override suspend fun insertStreakClaimIgnore(claim: StreakCoinClaimEntity): Long {
+            val set = streakClaims.getOrPut(claim.playerId) { mutableSetOf() }
+            if (set.any { it.dateIso == claim.dateIso }) return -1L
+            set.add(claim); return 1L
+        }
+        override fun observeAchievementClaims(playerId: String): Flow<List<AchievementCoinClaimEntity>> = achClaims.map { it[playerId].orEmpty() }
+        override suspend fun getAchievementClaims(playerId: String): List<AchievementCoinClaimEntity> = achClaims.value[playerId].orEmpty()
+        override suspend fun hasClaimedAchievementCount(playerId: String, achievementId: String): Int = achClaims.value[playerId]?.count { it.achievementId == achievementId } ?: 0
+        override suspend fun insertAchievementClaimIgnore(claim: AchievementCoinClaimEntity): Long {
+            val list = achClaims.value[claim.playerId].orEmpty()
+            if (list.any { it.achievementId == claim.achievementId }) return -1L
+            achClaims.value = achClaims.value + (claim.playerId to (list + claim))
+            return 1L
+        }
+    }
+
+    private class FakeShopDao : ShopDao {
+        private val inventories = MutableStateFlow<Map<String, PlayerInventoryEntity>>(emptyMap())
+        private val purchases = mutableMapOf<String, ShopPurchaseEntity>()
+        override fun observeInventory(playerId: String): Flow<PlayerInventoryEntity?> = inventories.map { it[playerId] }
+        override suspend fun getInventory(playerId: String): PlayerInventoryEntity? = inventories.value[playerId]
+        override suspend fun upsertInventory(inventory: PlayerInventoryEntity) { inventories.value = inventories.value + (inventory.playerId to inventory) }
+        override suspend fun insertPurchaseIgnore(purchase: ShopPurchaseEntity): Long {
+            if (purchases.containsKey(purchase.purchaseId)) return -1L
+            purchases[purchase.purchaseId] = purchase; return 1L
+        }
+        override suspend fun getPurchases(playerId: String): List<ShopPurchaseEntity> = purchases.values.filter { it.playerId == playerId }
+        override suspend fun getWalletInternal(playerId: String): CoinWalletEntity? = null
+        override suspend fun getTotalCorrectInternal(playerId: String): Int? = null
+        override suspend fun upsertWalletInternal(wallet: CoinWalletEntity) = Unit
+        override suspend fun getProfileInternal(playerId: String): PlayerProfileEntity? = null
+        override suspend fun upsertProfileInternal(profile: PlayerProfileEntity) = Unit
+        override suspend fun countOtherProfilesWithName(normalizedName: String, excludePlayerId: String): Int = 0
+    }
+
+    private class FakeMissionDao : MissionDao {
+        private val progress = MutableStateFlow<Map<Pair<String, String>, MissionProgressEntity>>(emptyMap())
+        private val claims = MutableStateFlow<Map<Pair<String, String>, List<MissionCoinClaimEntity>>>(emptyMap())
+        override fun observeProgress(playerId: String, periodId: String): Flow<MissionProgressEntity?> = progress.map { it[playerId to periodId] }
+        override suspend fun getProgress(playerId: String, periodId: String): MissionProgressEntity? = progress.value[playerId to periodId]
+        override suspend fun upsertProgress(entity: MissionProgressEntity) { progress.value = progress.value + ((entity.playerId to entity.periodId) to entity) }
+        override fun observeClaims(playerId: String, periodId: String): Flow<List<MissionCoinClaimEntity>> = claims.map { it[playerId to periodId].orEmpty() }
+        override suspend fun getClaims(playerId: String, periodId: String): List<MissionCoinClaimEntity> = claims.value[playerId to periodId].orEmpty()
+        override suspend fun hasClaimedCount(playerId: String, periodId: String, missionId: String): Int = claims.value[playerId to periodId]?.count { it.missionId == missionId } ?: 0
+        override suspend fun insertClaimIgnore(claim: MissionCoinClaimEntity): Long {
+            val key = claim.playerId to claim.periodId
+            val list = claims.value[key].orEmpty()
+            if (list.any { it.missionId == claim.missionId }) return -1L
+            claims.value = claims.value + (key to (list + claim))
+            return 1L
+        }
+        override suspend fun getWalletForMission(playerId: String): CoinWalletEntity? = null
+        override suspend fun upsertWalletForMission(wallet: CoinWalletEntity) = Unit
+    }
+
+    private class FakePlayerStatsDao : PlayerStatsDao {
+        private val stats = MutableStateFlow<Map<String, PlayerStatsEntity>>(emptyMap())
+        private val catStats = MutableStateFlow<Map<Pair<String, String>, CategoryStatsEntity>>(emptyMap())
+        override fun observePlayerStats(playerId: String): Flow<PlayerStatsEntity?> = stats.map { it[playerId] }
+        override suspend fun getPlayerStats(playerId: String): PlayerStatsEntity? = stats.value[playerId]
+        override suspend fun upsertPlayerStats(entity: PlayerStatsEntity) { stats.value = stats.value + (entity.playerId to entity) }
+        override fun observeCategoryStats(playerId: String): Flow<List<CategoryStatsEntity>> = catStats.map { m -> m.values.filter { it.playerId == playerId } }
+        override suspend fun getCategoryStats(playerId: String): List<CategoryStatsEntity> = catStats.value.values.filter { it.playerId == playerId }
+        override suspend fun getCategoryStat(playerId: String, categoryKey: String): CategoryStatsEntity? = catStats.value[playerId to categoryKey]
+        override suspend fun upsertCategoryStat(entity: CategoryStatsEntity) { catStats.value = catStats.value + ((entity.playerId to entity.categoryKey) to entity) }
+        override suspend fun getAnsweredQuestionsForBackfill(playerId: String): List<AnsweredQuestionEntity> = emptyList()
+        override suspend fun getTotalRoundDurationMs(playerId: String): Long = 0L
+    }
+
+    @Test
+    fun emailLinkValidationRejectsInvalidEmailsAndNonHttpsLinks() {
+        assertEquals("player@example.com", EmailLinkAuthHelper.normalizeEmail("  Player@Example.COM "))
+        assertTrue(EmailLinkAuthHelper.isValidEmailAddress("player.one+tag@example.com"))
+        assertFalse(EmailLinkAuthHelper.isValidEmailAddress(""))
+        assertFalse(EmailLinkAuthHelper.isValidEmailAddress("not-an-email"))
+        assertFalse(EmailLinkAuthHelper.isValidEmailAddress("missing@domain"))
+        assertFalse(EmailLinkAuthHelper.isValidEmailAddress("bad space@example.com"))
+
+        // Non-https and blank links are rejected before touching FirebaseAuth
+        assertFalse(EmailLinkAuthHelper.isSignInEmailLink(""))
+        assertFalse(EmailLinkAuthHelper.isSignInEmailLink("   "))
+        assertFalse(EmailLinkAuthHelper.isSignInEmailLink("http://example.com/email-signin?oobCode=abc"))
+        assertFalse(EmailLinkAuthHelper.isSignInEmailLink("brainchallenge://email-signin"))
+    }
+
+    @Test
+    fun unverifiedEmailCannotActivateCloudOrEnterLeaderboards() = runTest {
+        val dao = FakeBrainDao()
+        val settings = FakeSettingsStore()
+        val cloud = FakeCloudSyncGateway().apply {
+            signedInUid = "unverified_uid"
+            emailVerified = false
+        }
+        val repo = GameRepository(dao, settings, cloud)
+
+        assertFalse(repo.isCurrentUserEmailVerified())
+        val unverified = repo.signInWithGoogleAccount(
+            uid = "unverified_uid",
+            displayName = "Unverified Player",
+            email = "unverified@example.com"
+        )
+        val launch = repo.startNewRound(unverified.playerId) as RoundLaunchResult.Ready
+        launch.questions.forEachIndexed { idx, q ->
+            if (idx > 0) repo.markQuestionShown(unverified.playerId, q.id)
+            repo.recordAnswer(
+                playerId = unverified.playerId,
+                question = q,
+                isCorrect = true,
+                earnedPoints = 100,
+                roundQuestions = launch.questions,
+                currentIndex = idx,
+                newCorrectCount = idx + 1,
+                newWrongCount = 0,
+                newRoundScore = (idx + 1) * 100,
+                newStreak = idx + 1,
+                newMaxStreak = idx + 1,
+                roundNumber = 1,
+                submissionId = launch.submissionId,
+                startedAtMs = launch.startedAtMs - 20_000L
+            )
+        }
+
+        // Neither profile sync nor any leaderboard period may receive writes while email is unverified
+        assertTrue(cloud.profiles.isEmpty())
+        assertTrue(cloud.leaderboardPeriods.isEmpty())
+        assertTrue(cloud.submittedRoundIds.isEmpty())
+    }
+
+    @Test
+    fun fullGuestProgressTransfersIdempotentlyToVerifiedEmailAccount() = runTest {
+        val dao = FakeBrainDao()
+        val settings = FakeSettingsStore()
+        val cloud = FakeCloudSyncGateway()
+        val coinDao = FakeCoinDao()
+        val shopDao = FakeShopDao()
+        val missionDao = FakeMissionDao()
+        val statsDao = FakePlayerStatsDao()
+        val today = "2026-12-25"
+        val weeklyPeriod = "weekly_2026_W52"
+        val dailyPeriod = "daily_$today"
+        val repo = GameRepository(
+            dao = dao,
+            settingsStore = settings,
+            cloudSync = cloud,
+            todayDateProvider = { today },
+            coinDao = coinDao,
+            shopDao = shopDao,
+            missionDao = missionDao,
+            weeklyPeriodProvider = { weeklyPeriod },
+            playerStatsDao = statsDao
+        )
+
+        // Populate rich Guest state: profile name, country, completed round, coins, streak, shop item, achievement, mission, stats
+        val guest = repo.signInAsGuest()
+        dao.upsertProfile(guest.copy(displayName = "DesertFox", countryCode = "EG", coverId = "cover_aurora_peaks"))
+        val guestLaunch = repo.startNewRound(guest.playerId) as RoundLaunchResult.Ready
+        guestLaunch.questions.forEachIndexed { idx, q ->
+            if (idx > 0) repo.markQuestionShown(guest.playerId, q.id)
+            repo.recordAnswer(
+                playerId = guest.playerId,
+                question = q,
+                isCorrect = true,
+                earnedPoints = 150,
+                roundQuestions = guestLaunch.questions,
+                currentIndex = idx,
+                newCorrectCount = idx + 1,
+                newWrongCount = 0,
+                newRoundScore = (idx + 1) * 150,
+                newStreak = idx + 1,
+                newMaxStreak = idx + 1,
+                roundNumber = 1,
+                submissionId = guestLaunch.submissionId,
+                startedAtMs = guestLaunch.startedAtMs - 30_000L
+            )
+        }
+        coinDao.upsertWallet(CoinWalletEntity(guest.playerId, balance = 450L, lifetimeEarned = 750L, lifetimeSpent = 300L, updatedAt = 1000L))
+        coinDao.upsertLoginStreak(LoginStreakEntity(guest.playerId, currentStreak = 4, longestStreak = 6, lastClaimDate = today, lastClaimDay = 4, updatedAt = 1000L))
+        coinDao.insertAchievementClaimIgnore(AchievementCoinClaimEntity(guest.playerId, "ach_correct_100", 100, 50L, 1000L))
+        shopDao.upsertInventory(
+            PlayerInventoryEntity(
+                playerId = guest.playerId,
+                hintCount = 3,
+                removeTwoCount = 1,
+                extraTimeCount = 2,
+                ownedItemIdsCsv = "title_puzzle_master",
+                equippedTitleId = "title_puzzle_master",
+                updatedAt = 1000L
+            )
+        )
+        shopDao.insertPurchaseIgnore(ShopPurchaseEntity("p1", guest.playerId, "title_puzzle_master", 300L, 1, 1000L))
+        missionDao.upsertProgress(MissionProgressEntity(guest.playerId, dailyPeriod, correctAnswers = 10, completedRounds = 1, bestStreak = 10, categoriesCsv = "LOGIC", updatedAt = 1000L))
+        statsDao.upsertPlayerStats(PlayerStatsEntity(guest.playerId, totalPlayTimeMs = 30_000L, liveCorrectCount = 10, liveWrongCount = 0, updatedAt = 1000L))
+        statsDao.upsertCategoryStat(CategoryStatsEntity(guest.playerId, "LOGIC", correctCount = 6, wrongCount = 0, updatedAt = 1000L))
+
+        // Sign in with verified Email-Link user (generic email-prefix name should adopt Guest custom name)
+        val emailUid = "email_verified_uid_1"
+        cloud.signedInUid = emailUid
+        cloud.emailVerified = true
+        repo.signInWithGoogleAccount(emailUid, "player", "player@example.com", photoUrl = null)
+
+        val transferred = repo.transferGuestProgressToGoogle(emailUid)
+        assertTrue(transferred.isSuccess)
+        assertEquals(1, transferred.getOrNull())
+
+        val target = dao.getProfile(emailUid)!!
+        assertEquals("DesertFox", target.displayName)
+        assertEquals("EG", target.countryCode)
+        assertEquals("cover_aurora_peaks", target.coverId)
+        assertEquals(1500, target.totalScore)
+        assertTrue(target.xp > 0)
+        assertEquals(1, target.completedRounds)
+        assertEquals(2, target.currentRoundNumber)
+
+        val targetWallet = coinDao.getWallet(emailUid)!!
+        assertEquals(450L, targetWallet.balance)
+        assertEquals(750L, targetWallet.lifetimeEarned)
+        assertEquals(300L, targetWallet.lifetimeSpent)
+
+        val targetStreak = coinDao.getLoginStreak(emailUid)!!
+        assertEquals(4, targetStreak.currentStreak)
+        assertEquals(6, targetStreak.longestStreak)
+        assertEquals(today, targetStreak.lastClaimDate)
+
+        assertEquals(1, coinDao.getAchievementClaims(emailUid).size)
+        val targetInv = shopDao.getInventory(emailUid)!!
+        assertEquals(3, targetInv.hintCount)
+        assertEquals(1, targetInv.removeTwoCount)
+        assertEquals(2, targetInv.extraTimeCount)
+        assertEquals("title_puzzle_master", targetInv.equippedTitleId)
+        assertEquals(1, shopDao.getPurchases(emailUid).size)
+        assertTrue(cloud.shopInventoriesByUid[emailUid]?.ownedItemIds?.contains("title_puzzle_master") == true)
+
+        assertEquals(10, missionDao.getProgress(emailUid, dailyPeriod)?.correctAnswers)
+        assertEquals(30_000L, statsDao.getPlayerStats(emailUid)?.totalPlayTimeMs)
+        assertEquals(6, statsDao.getCategoryStat(emailUid, "LOGIC")?.correctCount)
+        assertEquals(30_000L, cloud.statsByUid[emailUid]?.totalPlayTimeMs)
+
+        // All three leaderboards received the transferred entry under the single verified UID
+        assertEquals(1500, cloud.leaderboardPeriods[LeaderboardPeriods.ALL_TIME_ID]?.get(emailUid)?.score)
+        assertEquals(1500, cloud.leaderboardPeriods[LeaderboardPeriods.currentWeeklyPeriodId()]?.get(emailUid)?.score)
+        assertEquals(1500, cloud.leaderboardPeriods[LeaderboardPeriods.currentMonthlyPeriodId()]?.get(emailUid)?.score)
+
+        // Repeat transfer call must NEVER double-count coins, score, rounds, inventory, or stats
+        val repeat = repo.transferGuestProgressToGoogle(emailUid)
+        assertEquals(0, repeat.getOrNull())
+        assertEquals(1500, dao.getProfile(emailUid)!!.totalScore)
+        assertEquals(450L, coinDao.getWallet(emailUid)!!.balance)
+        assertEquals(3, shopDao.getInventory(emailUid)!!.hintCount)
+        assertEquals(30_000L, statsDao.getPlayerStats(emailUid)!!.totalPlayTimeMs)
+        assertEquals(1, shopDao.getPurchases(emailUid).size)
     }
 }

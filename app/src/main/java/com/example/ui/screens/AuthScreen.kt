@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -35,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -141,35 +143,37 @@ fun AuthScreen(
 
                 Spacer(Modifier.height(24.dp))
 
+                val startGoogleSignIn = {
+                    if (!isGoogleLoading) {
+                        googleError = null
+                        isGoogleLoading = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = { user ->
+                                isGoogleLoading = false
+                                onGoogleSignInSuccess(user)
+                            },
+                            onAuthError = { msg ->
+                                isGoogleLoading = false
+                                googleError = msg
+                            },
+                            scope = scope,
+                            onAuthCancelled = {
+                                isGoogleLoading = false
+                            },
+                            noEligibleAccountMessage = strings.googleNoEligibleAccountError,
+                            unsupportedMessage = strings.googleSignInUnsupportedError
+                        )
+                    }
+                }
+
                 // Google Sign-In Glass Card
                 GlassSurfaceCard(
                     cornerRadius = 20.dp,
                     borderColor = CyanLogic.copy(alpha = 0.6f),
                     glowAccent = CyanLogic,
-                    onClick = if (isGoogleLoading) null else {
-                        {
-                            googleError = null
-                            isGoogleLoading = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = { user ->
-                                    isGoogleLoading = false
-                                    onGoogleSignInSuccess(user)
-                                },
-                                onAuthError = { msg ->
-                                    isGoogleLoading = false
-                                    googleError = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isGoogleLoading = false
-                                },
-                                noEligibleAccountMessage = strings.googleNoEligibleAccountError,
-                                unsupportedMessage = strings.googleSignInUnsupportedError
-                            )
-                        }
-                    },
+                    onClick = if (isGoogleLoading) null else startGoogleSignIn,
                     testTag = "google_login_button",
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -220,12 +224,41 @@ fun AuthScreen(
                         border = BorderStroke(1.dp, CrimsonWrong.copy(alpha = 0.6f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = googleError!!,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = CrimsonWrong,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = googleError!!,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = CrimsonWrong
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.End,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                TextButton(
+                                    onClick = startGoogleSignIn,
+                                    enabled = !isGoogleLoading,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("auth_google_retry_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        tint = StarlightWhite,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = strings.googleSignInRetryButton,
+                                        color = StarlightWhite,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 

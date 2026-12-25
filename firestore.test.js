@@ -254,8 +254,8 @@ test("Write-once round_submissions prevents duplicate awards and rejects manipul
 });
 
 test("Global All-Time, Weekly, and Monthly leaderboards enforce anti-cheat rules and allow Top 100 & rank queries", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
   const created = new Date(Date.now() - 5000);
   const updated = new Date(Date.now() - 1000);
 
@@ -338,6 +338,40 @@ test("Global All-Time, Weekly, and Monthly leaderboards enforce anti-cheat rules
   await assertFails(aliceSelfRef.update({ xp: 20000, updatedAt: updated }));
   await assertFails(aliceSelfRef.update({ completedRounds: 10, updatedAt: updated }));
   await assertFails(aliceSelfRef.delete());
+
+  // Unverified email users cannot create or update leaderboard entries across any period
+  const unverifiedUid = "unverified_charlie";
+  const unverifiedDb = testEnv.authenticatedContext(unverifiedUid, {
+    email: "charlie@example.com",
+    email_verified: false,
+  }).firestore();
+  for (const periodId of ["all_time", "weekly_2026_W51", "monthly_2026_12"]) {
+    await assertFails(
+      unverifiedDb.collection("leaderboard_periods").doc(periodId).collection("entries").doc(unverifiedUid).set({
+        userId: unverifiedUid,
+        periodId,
+        displayName: "Charlie",
+        score: 500,
+        xp: 100,
+        level: 1,
+        completedRounds: 1,
+        bestStreak: 3,
+        badgeIds: [],
+        createdAt: created,
+        updatedAt: created,
+      })
+    );
+  }
+  const aliceUnverifiedDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: false,
+  }).firestore();
+  await assertFails(
+    aliceUnverifiedDb.collection("leaderboard_periods").doc("all_time").collection("entries").doc(ALICE_UID).update({
+      displayName: "Alice Unverified",
+      updatedAt: updated,
+    })
+  );
 });
 
 test("Cross-user access, ghost fields, immutable createdAt/userId tampering, and future timestamps fail", async () => {
@@ -1618,8 +1652,8 @@ test("banners category enforces exact prices, 2,000/4,500 unlocks, and equippedB
 test("Profile customization: countryCode, coverId, username_reservations, and 125-coin name change rules", async () => {
   const UID_A = "custom_alice";
   const UID_B = "custom_bob";
-  const aliceDb = testEnv.authenticatedContext(UID_A).firestore();
-  const bobDb = testEnv.authenticatedContext(UID_B).firestore();
+  const aliceDb = testEnv.authenticatedContext(UID_A, { email: "custom_alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(UID_B, { email: "custom_bob@example.com", email_verified: true }).firestore();
   const t = new Date(Date.now() - 2000);
 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {

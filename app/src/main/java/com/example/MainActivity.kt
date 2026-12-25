@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,9 +48,13 @@ import com.example.data.GameRepository
 import com.example.data.RoundPlayMode
 import com.example.data.local.BrainDatabase
 import com.example.data.local.SettingsDataStore
+import com.example.data.remote.EmailLinkAuthHelper
+import com.example.data.remote.EmailLinkVerifyResult
 import com.example.data.remote.FirestoreSyncRepository
 import com.example.data.remote.attemptAutoSignIn
 import com.example.data.remote.signOutFromGoogle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.GameViewModel
 import com.example.ui.components.BrainBottomBar
 import com.example.ui.components.FirstTimeProfileSetupDialog
@@ -93,17 +99,34 @@ object BrainRoutes {
 }
 
 class MainActivity : ComponentActivity() {
+    private val incomingEmailLink = MutableStateFlow<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        incomingEmailLink.value = EmailLinkAuthHelper.extractSignInEmailLink(intent)
         enableEdgeToEdge()
         setContent {
-            BrainChallengeApp()
+            BrainChallengeApp(
+                incomingEmailLinkFlow = incomingEmailLink,
+                onConsumeIncomingEmailLink = { incomingEmailLink.value = null }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        EmailLinkAuthHelper.extractSignInEmailLink(intent)?.let { link ->
+            incomingEmailLink.value = link
         }
     }
 }
 
 @Composable
-fun BrainChallengeApp() {
+fun BrainChallengeApp(
+    incomingEmailLinkFlow: StateFlow<String?> = MutableStateFlow(null),
+    onConsumeIncomingEmailLink: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -150,16 +173,19 @@ fun BrainChallengeApp() {
     val profileSetupError by gameViewModel.profileSetupError.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var navigateToLeaderboardAfterAuth by remember { mutableStateOf(false) }
+    val pendingDeepLink by incomingEmailLinkFlow.collectAsStateWithLifecycle()
+    var leaderboardPrefillEmailLink by remember { mutableStateOf<String?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, gameViewModel, overview.activeProfile?.playerId) {
+    val currentActiveProfile by rememberUpdatedState(overview.activeProfile)
+    DisposableEffect(lifecycleOwner, gameViewModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     gameViewModel.setAppInForeground(true)
-                    val active = overview.activeProfile
+                    val active = currentActiveProfile
                     val fbUser = Firebase.auth.currentUser
-                    if (active != null && active.isGoogleAccount && fbUser?.uid == active.playerId) {
+                    if (active != null && active.isGoogleAccount && fbUser?.uid == active.playerId && fbUser.isEmailVerified) {
                         gameViewModel.syncGoogleUserIfActive(active.playerId, force = false)
                     }
                 }
@@ -181,7 +207,7 @@ fun BrainChallengeApp() {
         val active = overview.activeProfile
         val firebaseUser = Firebase.auth.currentUser
         if (active == null) {
-            if (firebaseUser != null) {
+            if (firebaseUser != null && firebaseUser.isEmailVerified) {
                 gameViewModel.signInWithGoogleUser(
                     uid = firebaseUser.uid,
                     displayName = firebaseUser.displayName,
@@ -207,8 +233,38 @@ fun BrainChallengeApp() {
                     scope = scope
                 )
             }
-        } else if (active.isGoogleAccount && firebaseUser?.uid == active.playerId) {
+        } else if (active.isGoogleAccount && firebaseUser?.uid == active.playerId && firebaseUser.isEmailVerified) {
             gameViewModel.syncGoogleUserIfActive(active.playerId, force = true)
+        }
+    }
+
+    LaunchedEffect(pendingDeepLink, overview.isLoading, overview.settings.pendingEmailLinkAddress) {
+        val link = pendingDeepLink ?: return@LaunchedEffect
+        if (overview.isLoading) return@LaunchedEffect
+        val savedEmail = overview.settings.pendingEmailLinkAddress.trim()
+        if (savedEmail.isNotBlank()) {
+            when (val verify = EmailLinkAuthHelper.verifyEmailLink(savedEmail, link)) {
+                is EmailLinkVerifyResult.Success -> {
+                    onConsumeIncomingEmailLink()
+                    leaderboardPrefillEmailLink = null
+                    navigateToLeaderboardAfterAuth = true
+                    val user = verify.user
+                    gameViewModel.signInWithVerifiedEmailUser(
+                        uid = user.uid,
+                        displayName = user.displayName,
+                        email = user.email
+                    )
+                }
+                is EmailLinkVerifyResult.Error -> {
+                    leaderboardPrefillEmailLink = link
+                    onConsumeIncomingEmailLink()
+                    navigateToLeaderboardAfterAuth = true
+                }
+            }
+        } else {
+            leaderboardPrefillEmailLink = link
+            onConsumeIncomingEmailLink()
+            navigateToLeaderboardAfterAuth = true
         }
     }
 
@@ -417,6 +473,22 @@ fun BrainChallengeApp() {
                                 email = user.email,
                                 photoUrl = user.photoUrl?.toString()
                             )
+                        },
+                        onEmailLinkVerified = { user ->
+                            gameViewModel.signInWithVerifiedEmailUser(
+                                uid = user.uid,
+                                displayName = user.displayName,
+                                email = user.email
+                            )
+                        },
+                        pendingEmailLinkAddress = overview.settings.pendingEmailLinkAddress,
+                        incomingEmailSignInLink = leaderboardPrefillEmailLink,
+                        onSavePendingEmailLink = { email ->
+                            gameViewModel.savePendingEmailLinkAddress(email)
+                        },
+                        onConsumeIncomingEmailLink = {
+                            leaderboardPrefillEmailLink = null
+                            onConsumeIncomingEmailLink()
                         },
                         onBack = { navigateTopLevel(BrainRoutes.HOME) },
                         onOpenSettings = { navigateTopLevel(BrainRoutes.SETTINGS) }

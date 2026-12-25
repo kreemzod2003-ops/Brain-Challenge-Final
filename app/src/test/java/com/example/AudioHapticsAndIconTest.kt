@@ -259,7 +259,7 @@ class AudioHapticsAndIconTest {
         val repo = GameRepository(dao, settingsStore)
         val soundPlayer = RecordingSoundPlayer()
         val hapticPlayer = RecordingHapticPlayer()
-        val vm = GameViewModel(repo, soundPlayer, hapticPlayer)
+        val vm = GameViewModel(repo, soundPlayer, hapticPlayer, workDispatcher = testDispatcher)
 
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             vm.overviewState.collect {}

@@ -57,10 +57,23 @@ class FirestoreSyncRepository(
 
     override fun currentAuthenticatedUid(): String? = auth.currentUser?.uid
 
+    override fun isCurrentUserEmailVerified(): Boolean {
+        val user = auth.currentUser ?: return false
+        return user.isEmailVerified
+    }
+
     private fun requireSignedInAs(uid: String): String {
         val current = auth.currentUser?.uid
         check(!current.isNullOrBlank() && current == uid) {
-            "Authenticated Google user does not match target uid."
+            "Authenticated user does not match target uid."
+        }
+        return current
+    }
+
+    private fun requireVerifiedLeaderboardUser(uid: String): String {
+        val current = requireSignedInAs(uid)
+        check(isCurrentUserEmailVerified()) {
+            "A verified email account is required for the global leaderboard."
         }
         return current
     }
@@ -1443,7 +1456,7 @@ class FirestoreSyncRepository(
         )
 
         return try {
-            requireSignedInAs(uid)
+            requireVerifiedLeaderboardUser(uid)
             val applied = db.runTransaction { tx ->
                 // 1. ALL READS FIRST
                 val existingSub = tx.get(submissionRef)
@@ -1560,7 +1573,7 @@ class FirestoreSyncRepository(
         )
 
         return try {
-            requireSignedInAs(uid)
+            requireVerifiedLeaderboardUser(uid)
             db.runTransaction { tx ->
                 val allSnap = tx.get(allTimeRef)
                 val weekSnap = tx.get(weekRef)
@@ -1630,8 +1643,8 @@ class FirestoreSyncRepository(
         currentUid: String?
     ): Flow<LeaderboardSnapshot> = flow {
         val signedUid = auth.currentUser?.uid
-        if (signedUid.isNullOrBlank()) {
-            throw IllegalStateException("Google Sign-In required to view the global leaderboard.")
+        if (signedUid.isNullOrBlank() || !isCurrentUserEmailVerified()) {
+            throw IllegalStateException("Verified Google or Email sign-in required to view the global leaderboard.")
         }
         val activeUid = currentUid?.takeIf { it == signedUid } ?: signedUid
         val periodId = LeaderboardPeriods.periodIdFor(period)
@@ -1933,6 +1946,8 @@ class FirestoreSyncRepository(
         private const val DAILY_CHALLENGE_COIN_REWARD = 5L
         private const val NORMAL_ROUND_COIN_REWARD = 2L
         private const val MAX_ROUND_NUMBER = 999_999
+        private const val MAX_ROUND_SCORE_DELTA = 15_000L
+        private const val MAX_ROUND_XP_DELTA = 3_000L
         private const val TOP_LEADERBOARD_LIMIT = 100L
         private val VALID_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]+$")
         private val ISO_DATE_REGEX = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")

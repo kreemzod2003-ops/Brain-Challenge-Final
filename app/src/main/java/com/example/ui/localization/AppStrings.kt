@@ -214,6 +214,93 @@ class CoinStrings(
 )
 
 @Immutable
+class EmailVerifyStrings(
+    val leaderboardEmailSignInButton: String,
+    val emailVerifyDialogTitle: String,
+    val emailVerifyDialogSubtitle: String,
+    val emailVerifyStepSentTitle: String,
+    val emailVerifyStepSentBody: (email: String) -> String,
+    val emailVerifySendButton: String,
+    val emailVerifySendingLabel: String,
+    val emailVerifyResendButton: String,
+    val emailVerifyResendCooldown: (seconds: Int) -> String,
+    val emailVerifyPasteLinkLabel: String,
+    val emailVerifyPasteLinkHint: String,
+    val emailVerifyConfirmButton: String,
+    val emailVerifyVerifyingLabel: String,
+    val emailVerifyChangeEmailButton: String,
+    val emailVerifyCloseButton: String,
+    val emailVerifyLinkHintNote: String,
+    val emailVerifyInvalidLinkError: String,
+    val emailVerifyProviderDisabledError: String,
+    val emailVerifyTooManyRequestsError: String,
+    val emailVerifyNotVerifiedError: String,
+    val emailVerifyGenericError: String,
+    val emailVerifyGuestLinkNote: String
+)
+
+@Immutable
+class LeaderboardStrings(
+    val leaderboardTitle: String,
+    val leaderboardAllTimeTab: String,
+    val leaderboardWeeklyTab: String,
+    val leaderboardMonthlyTab: String,
+    val leaderboardWeeklyResetInfo: (daysLeft: Int) -> String,
+    val leaderboardMonthlyResetInfo: (daysLeft: Int) -> String,
+    val leaderboardAllTimeInfo: String,
+    val leaderboardAuthTitle: String,
+    val leaderboardAuthBody: String,
+    val leaderboardEmptyTitle: String,
+    val leaderboardEmptyBody: String,
+    val leaderboardYourRankTitle: String,
+    val leaderboardOutsideTop100: (rank: Int) -> String,
+    val leaderboardUnrankedBody: String,
+    val leaderboardShortLevelXp: (level: Int, xp: Int) -> String,
+    val leaderboardRetryButton: String,
+    val leaderboardRankNumber: (rank: Int) -> String,
+    val rankGoldLabel: String,
+    val rankSilverLabel: String,
+    val rankBronzeLabel: String
+)
+
+@Immutable
+class SettingsStrings(
+    val settingsTitle: String,
+    val signedInWithGoogleTitle: String,
+    val connectGoogleTitle: String,
+    val connectGoogleSubtitle: String,
+    val languageSectionTitle: String,
+    val languageSectionSubtitle: String,
+    val arabicOptionLabel: String,
+    val englishOptionLabel: String,
+    val sensorySectionTitle: String,
+    val soundTitle: String,
+    val soundSubtitle: String,
+    val volumeTitle: String,
+    val musicTitle: String,
+    val musicSubtitle: String,
+    val musicVolumeTitle: String,
+    val hapticsTitle: String,
+    val hapticsSubtitle: String,
+    val timerTitle: String,
+    val timerSubtitle: String,
+    val profileSectionTitle: String,
+    val offlineGuestSummary: String,
+    val switchAccountButton: String,
+    val signOutButton: String,
+    val vaultProgressTitle: String,
+    val vaultProgressWarning: String,
+    val resetProgressButton: String,
+    val resetDialogTitle: String,
+    val resetDialogBody: String,
+    val resetConfirm: String,
+    val cancelAction: String,
+    val aboutAppTitle: String,
+    val aboutAppBody: (totalQuestions: Int) -> String,
+    val closeAction: String
+)
+
+@Immutable
 class AppStrings(
     val appName: String,
     val taglineMystery: String,
@@ -234,6 +321,7 @@ class AppStrings(
     val googleSigningInLabel: String,
     val googleNoEligibleAccountError: String,
     val googleSignInUnsupportedError: String,
+    val googleSignInRetryButton: String,
     val googleSyncBadge: String,
     val localAccountBadge: String,
     val guestLoginButton: String,
@@ -400,27 +488,9 @@ class AppStrings(
     val badgePodiumTitle: String,
     val badgePodiumDesc: String,
 
-    // Leaderboard Screen
-    val leaderboardTitle: String,
-    val leaderboardAllTimeTab: String,
-    val leaderboardWeeklyTab: String,
-    val leaderboardMonthlyTab: String,
-    val leaderboardWeeklyResetInfo: (daysLeft: Int) -> String,
-    val leaderboardMonthlyResetInfo: (daysLeft: Int) -> String,
-    val leaderboardAllTimeInfo: String,
-    val leaderboardAuthTitle: String,
-    val leaderboardAuthBody: String,
-    val leaderboardEmptyTitle: String,
-    val leaderboardEmptyBody: String,
-    val leaderboardYourRankTitle: String,
-    val leaderboardOutsideTop100: (rank: Int) -> String,
-    val leaderboardUnrankedBody: String,
-    val leaderboardShortLevelXp: (level: Int, xp: Int) -> String,
-    val leaderboardRetryButton: String,
-    val leaderboardRankNumber: (rank: Int) -> String,
-    val rankGoldLabel: String,
-    val rankSilverLabel: String,
-    val rankBronzeLabel: String,
+    // Leaderboard Screen & Email Verification (grouped to stay under the JVM/DEX 255-arg limit)
+    val leaderboard: LeaderboardStrings,
+    val emailVerify: EmailVerifyStrings,
 
     // Guest-to-Google Progress Transfer
     val transferDialogTitle: String,
@@ -447,40 +517,8 @@ class AppStrings(
     val roundHistoryMeta: (correct: Int, wrong: Int, streak: Int) -> String,
     val pointsSuffix: (pts: Int) -> String,
 
-    // Settings Screen
-    val settingsTitle: String,
-    val signedInWithGoogleTitle: String,
-    val connectGoogleTitle: String,
-    val connectGoogleSubtitle: String,
-    val languageSectionTitle: String,
-    val languageSectionSubtitle: String,
-    val arabicOptionLabel: String,
-    val englishOptionLabel: String,
-    val sensorySectionTitle: String,
-    val soundTitle: String,
-    val soundSubtitle: String,
-    val volumeTitle: String,
-    val musicTitle: String,
-    val musicSubtitle: String,
-    val musicVolumeTitle: String,
-    val hapticsTitle: String,
-    val hapticsSubtitle: String,
-    val timerTitle: String,
-    val timerSubtitle: String,
-    val profileSectionTitle: String,
-    val offlineGuestSummary: String,
-    val switchAccountButton: String,
-    val signOutButton: String,
-    val vaultProgressTitle: String,
-    val vaultProgressWarning: String,
-    val resetProgressButton: String,
-    val resetDialogTitle: String,
-    val resetDialogBody: String,
-    val resetConfirm: String,
-    val cancelAction: String,
-    val aboutAppTitle: String,
-    val aboutAppBody: (totalQuestions: Int) -> String,
-    val closeAction: String,
+    // Settings Screen (grouped to stay under the JVM/DEX 255-arg limit)
+    val settings: SettingsStrings,
 
     // Gold Coin Currency
     val coins: CoinStrings,
@@ -489,6 +527,87 @@ class AppStrings(
     val missions: MissionsStrings,
     val playerStats: PlayerStatsStrings
 ) {
+    // Delegated Leaderboard getters (preserve public API)
+    val leaderboardTitle: String get() = leaderboard.leaderboardTitle
+    val leaderboardAllTimeTab: String get() = leaderboard.leaderboardAllTimeTab
+    val leaderboardWeeklyTab: String get() = leaderboard.leaderboardWeeklyTab
+    val leaderboardMonthlyTab: String get() = leaderboard.leaderboardMonthlyTab
+    val leaderboardWeeklyResetInfo: (daysLeft: Int) -> String get() = leaderboard.leaderboardWeeklyResetInfo
+    val leaderboardMonthlyResetInfo: (daysLeft: Int) -> String get() = leaderboard.leaderboardMonthlyResetInfo
+    val leaderboardAllTimeInfo: String get() = leaderboard.leaderboardAllTimeInfo
+    val leaderboardAuthTitle: String get() = leaderboard.leaderboardAuthTitle
+    val leaderboardAuthBody: String get() = leaderboard.leaderboardAuthBody
+    val leaderboardEmptyTitle: String get() = leaderboard.leaderboardEmptyTitle
+    val leaderboardEmptyBody: String get() = leaderboard.leaderboardEmptyBody
+    val leaderboardYourRankTitle: String get() = leaderboard.leaderboardYourRankTitle
+    val leaderboardOutsideTop100: (rank: Int) -> String get() = leaderboard.leaderboardOutsideTop100
+    val leaderboardUnrankedBody: String get() = leaderboard.leaderboardUnrankedBody
+    val leaderboardShortLevelXp: (level: Int, xp: Int) -> String get() = leaderboard.leaderboardShortLevelXp
+    val leaderboardRetryButton: String get() = leaderboard.leaderboardRetryButton
+    val leaderboardRankNumber: (rank: Int) -> String get() = leaderboard.leaderboardRankNumber
+    val rankGoldLabel: String get() = leaderboard.rankGoldLabel
+    val rankSilverLabel: String get() = leaderboard.rankSilverLabel
+    val rankBronzeLabel: String get() = leaderboard.rankBronzeLabel
+
+    // Delegated Email Verification getters (preserve public API)
+    val leaderboardEmailSignInButton: String get() = emailVerify.leaderboardEmailSignInButton
+    val emailVerifyDialogTitle: String get() = emailVerify.emailVerifyDialogTitle
+    val emailVerifyDialogSubtitle: String get() = emailVerify.emailVerifyDialogSubtitle
+    val emailVerifyStepSentTitle: String get() = emailVerify.emailVerifyStepSentTitle
+    val emailVerifyStepSentBody: (email: String) -> String get() = emailVerify.emailVerifyStepSentBody
+    val emailVerifySendButton: String get() = emailVerify.emailVerifySendButton
+    val emailVerifySendingLabel: String get() = emailVerify.emailVerifySendingLabel
+    val emailVerifyResendButton: String get() = emailVerify.emailVerifyResendButton
+    val emailVerifyResendCooldown: (seconds: Int) -> String get() = emailVerify.emailVerifyResendCooldown
+    val emailVerifyPasteLinkLabel: String get() = emailVerify.emailVerifyPasteLinkLabel
+    val emailVerifyPasteLinkHint: String get() = emailVerify.emailVerifyPasteLinkHint
+    val emailVerifyConfirmButton: String get() = emailVerify.emailVerifyConfirmButton
+    val emailVerifyVerifyingLabel: String get() = emailVerify.emailVerifyVerifyingLabel
+    val emailVerifyChangeEmailButton: String get() = emailVerify.emailVerifyChangeEmailButton
+    val emailVerifyCloseButton: String get() = emailVerify.emailVerifyCloseButton
+    val emailVerifyLinkHintNote: String get() = emailVerify.emailVerifyLinkHintNote
+    val emailVerifyInvalidLinkError: String get() = emailVerify.emailVerifyInvalidLinkError
+    val emailVerifyProviderDisabledError: String get() = emailVerify.emailVerifyProviderDisabledError
+    val emailVerifyTooManyRequestsError: String get() = emailVerify.emailVerifyTooManyRequestsError
+    val emailVerifyNotVerifiedError: String get() = emailVerify.emailVerifyNotVerifiedError
+    val emailVerifyGenericError: String get() = emailVerify.emailVerifyGenericError
+    val emailVerifyGuestLinkNote: String get() = emailVerify.emailVerifyGuestLinkNote
+
+    // Delegated Settings getters (preserve public API)
+    val settingsTitle: String get() = settings.settingsTitle
+    val signedInWithGoogleTitle: String get() = settings.signedInWithGoogleTitle
+    val connectGoogleTitle: String get() = settings.connectGoogleTitle
+    val connectGoogleSubtitle: String get() = settings.connectGoogleSubtitle
+    val languageSectionTitle: String get() = settings.languageSectionTitle
+    val languageSectionSubtitle: String get() = settings.languageSectionSubtitle
+    val arabicOptionLabel: String get() = settings.arabicOptionLabel
+    val englishOptionLabel: String get() = settings.englishOptionLabel
+    val sensorySectionTitle: String get() = settings.sensorySectionTitle
+    val soundTitle: String get() = settings.soundTitle
+    val soundSubtitle: String get() = settings.soundSubtitle
+    val volumeTitle: String get() = settings.volumeTitle
+    val musicTitle: String get() = settings.musicTitle
+    val musicSubtitle: String get() = settings.musicSubtitle
+    val musicVolumeTitle: String get() = settings.musicVolumeTitle
+    val hapticsTitle: String get() = settings.hapticsTitle
+    val hapticsSubtitle: String get() = settings.hapticsSubtitle
+    val timerTitle: String get() = settings.timerTitle
+    val timerSubtitle: String get() = settings.timerSubtitle
+    val profileSectionTitle: String get() = settings.profileSectionTitle
+    val offlineGuestSummary: String get() = settings.offlineGuestSummary
+    val switchAccountButton: String get() = settings.switchAccountButton
+    val signOutButton: String get() = settings.signOutButton
+    val vaultProgressTitle: String get() = settings.vaultProgressTitle
+    val vaultProgressWarning: String get() = settings.vaultProgressWarning
+    val resetProgressButton: String get() = settings.resetProgressButton
+    val resetDialogTitle: String get() = settings.resetDialogTitle
+    val resetDialogBody: String get() = settings.resetDialogBody
+    val resetConfirm: String get() = settings.resetConfirm
+    val cancelAction: String get() = settings.cancelAction
+    val aboutAppTitle: String get() = settings.aboutAppTitle
+    val aboutAppBody: (totalQuestions: Int) -> String get() = settings.aboutAppBody
+    val closeAction: String get() = settings.closeAction
+
     companion object {
         fun forLanguage(language: AppLanguage): AppStrings =
             if (language == AppLanguage.ARABIC) ArabicAppStrings else EnglishAppStrings
@@ -511,8 +630,9 @@ val ArabicAppStrings = AppStrings(
     googleSignInButton = "تسجيل الدخول بحساب Google",
     googleSignInSubtitle = "اختر حسابك على الجهاز بنقرة واحدة للانضمام إلى لوحة المتصدرين",
     googleSigningInLabel = "جاري الاتصال بحساب Google...",
-    googleNoEligibleAccountError = "لم يتم العثور على حساب Google مؤهل للاختيار السريع على هذا الجهاز. تأكد من تسجيل الدخول إلى حساب Google وتفعيل «مطالبات تسجيل الدخول» في إعدادات حساب Google، أو واصل اللعب كضيف.",
+    googleNoEligibleAccountError = "لم يتم العثور على حساب Google متاح لتسجيل الدخول على هذا الجهاز. تأكد من إضافة حساب Google في إعدادات الجهاز أو تحديث خدمات Google Play، ثم أعد المحاولة أو واصل اللعب كضيف.",
     googleSignInUnsupportedError = "تسجيل الدخول بحساب Google غير متاح على هذا الجهاز حالياً. تأكد من تحديث خدمات Google Play أو واصل اللعب كضيف.",
+    googleSignInRetryButton = "إعادة المحاولة",
     googleSyncBadge = "متزامن مع Google",
     localAccountBadge = "محفوظ محلياً",
     guestLoginButton = "المتابعة كضيف",
@@ -681,26 +801,52 @@ val ArabicAppStrings = AppStrings(
     badgePodiumTitle = "بطل المنصة",
     badgePodiumDesc = "حقق أحد المراكز الثلاثة الأولى عالمياً",
 
-    leaderboardTitle = "لوحة المتصدرين",
-    leaderboardAllTimeTab = "الإجمالي",
-    leaderboardWeeklyTab = "الأسبوعي",
-    leaderboardMonthlyTab = "الشهري",
-    leaderboardWeeklyResetInfo = { days -> "يتجدد الترتيب الأسبوعي خلال $days أيام • نقاطك الإجمالية محفوظة دائماً" },
-    leaderboardMonthlyResetInfo = { days -> "يتجدد الترتيب الشهري خلال $days أيام • نقاطك الإجمالية محفوظة دائماً" },
-    leaderboardAllTimeInfo = "أفضل 100 متصدر حول العالم • تحديث فوري",
-    leaderboardAuthTitle = "انضم إلى المنافسة العالمية",
-    leaderboardAuthBody = "سجّل الدخول بحساب Google للمنافسة ضمن أفضل 100 لاعب عالمياً، وحفظ ترتيبك وشاراتك في الوقت الفعلي.",
-    leaderboardEmptyTitle = "لا توجد مشاركات في هذه الفترة بعد",
-    leaderboardEmptyBody = "أكمل جولة واحدة من 10 أسئلة لتكون أول المتصدرين!",
-    leaderboardYourRankTitle = "ترتيبك الحالي",
-    leaderboardOutsideTop100 = { rank -> "ترتيبك الحالي #$rank (خارج أفضل 100)" },
-    leaderboardUnrankedBody = "أكمل جولة لإظهار ترتيبك",
-    leaderboardShortLevelXp = { level, xp -> "م$level • $xp XP" },
-    leaderboardRetryButton = "إعادة المحاولة",
-    leaderboardRankNumber = { rank -> "#$rank" },
-    rankGoldLabel = "ذهبي",
-    rankSilverLabel = "فضي",
-    rankBronzeLabel = "برونزي",
+    leaderboard = LeaderboardStrings(
+        leaderboardTitle = "لوحة المتصدرين",
+        leaderboardAllTimeTab = "الإجمالي",
+        leaderboardWeeklyTab = "الأسبوعي",
+        leaderboardMonthlyTab = "الشهري",
+        leaderboardWeeklyResetInfo = { days -> "يتجدد الترتيب الأسبوعي خلال $days أيام • نقاطك الإجمالية محفوظة دائماً" },
+        leaderboardMonthlyResetInfo = { days -> "يتجدد الترتيب الشهري خلال $days أيام • نقاطك الإجمالية محفوظة دائماً" },
+        leaderboardAllTimeInfo = "أفضل 100 متصدر حول العالم • تحديث فوري",
+        leaderboardAuthTitle = "انضم إلى المنافسة العالمية",
+        leaderboardAuthBody = "سجّل الدخول بحساب Google أو تحقّق من بريدك الإلكتروني للمنافسة ضمن أفضل 100 لاعب عالمياً، وحفظ ترتيبك وشاراتك.",
+        leaderboardEmptyTitle = "لا توجد مشاركات في هذه الفترة بعد",
+        leaderboardEmptyBody = "أكمل جولة واحدة من 10 أسئلة لتكون أول المتصدرين!",
+        leaderboardYourRankTitle = "ترتيبك الحالي",
+        leaderboardOutsideTop100 = { rank -> "ترتيبك الحالي #$rank (خارج أفضل 100)" },
+        leaderboardUnrankedBody = "أكمل جولة لإظهار ترتيبك",
+        leaderboardShortLevelXp = { level, xp -> "م$level • $xp XP" },
+        leaderboardRetryButton = "إعادة المحاولة",
+        leaderboardRankNumber = { rank -> "#$rank" },
+        rankGoldLabel = "ذهبي",
+        rankSilverLabel = "فضي",
+        rankBronzeLabel = "برونزي"
+    ),
+    emailVerify = EmailVerifyStrings(
+        leaderboardEmailSignInButton = "تسجيل الدخول بالبريد الإلكتروني",
+        emailVerifyDialogTitle = "التحقق عبر البريد الإلكتروني",
+        emailVerifyDialogSubtitle = "أدخل بريدك الإلكتروني بدون كلمة مرور. سنرسل لك رابط تحقق آمن للدخول إلى لوحة المتصدرين العالمية.",
+        emailVerifyStepSentTitle = "تحقق من بريدك الإلكتروني",
+        emailVerifyStepSentBody = { email -> "أرسلنا رابط تحقق آمن إلى:\n$email\nافتح الرابط على هذا الجهاز أو انسخه والصقه أدناه." },
+        emailVerifySendButton = "إرسال رابط التحقق",
+        emailVerifySendingLabel = "جارٍ إرسال الرابط...",
+        emailVerifyResendButton = "إعادة إرسال الرابط",
+        emailVerifyResendCooldown = { seconds -> "إعادة الإرسال ($seconds ث)" },
+        emailVerifyPasteLinkLabel = "رابط التحقق",
+        emailVerifyPasteLinkHint = "https://... الصق الرابط من البريد الإلكتروني",
+        emailVerifyConfirmButton = "تأكيد الدخول",
+        emailVerifyVerifyingLabel = "جارٍ التحقق...",
+        emailVerifyChangeEmailButton = "تغيير البريد",
+        emailVerifyCloseButton = "إغلاق",
+        emailVerifyLinkHintNote = "بدون كلمة مرور • يتم نقل تقدم الضيف تلقائياً بعد التحقق.",
+        emailVerifyInvalidLinkError = "رابط التحقق غير صالح أو منتهي الصلاحية. يرجى نسخ الرابط كاملاً من رسالة البريد.",
+        emailVerifyProviderDisabledError = "تسجيل الدخول برابط البريد الإلكتروني غير مفعّل بعد في Firebase Console. فعّل خيار Email link (passwordless sign-in) تحت Authentication → Sign-in method → Email/Password.",
+        emailVerifyTooManyRequestsError = "تم إرسال محاولات كثيرة. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.",
+        emailVerifyNotVerifiedError = "لم يتم التحقق من عنوان البريد الإلكتروني بعد. لا يمكن الدخول للوحة المتصدرين قبل التحقق.",
+        emailVerifyGenericError = "تعذّر إكمال التحقق عبر البريد الإلكتروني. تحقق من الاتصال وحاول مجدداً.",
+        emailVerifyGuestLinkNote = "سيتم ربط تقدمك الحالي (النقاط، العملات، الإنجازات، المشتريات، والسجل) بهذا الحساب بأمان."
+    ),
 
     transferDialogTitle = "نقل تقدم الضيف إلى Google؟",
     transferDialogBody = { rounds, score, xp, level ->
@@ -727,39 +873,41 @@ val ArabicAppStrings = AppStrings(
     roundHistoryMeta = { correct, wrong, streak -> "$correct صحيحة • $wrong خاطئة • سلسلة ×$streak" },
     pointsSuffix = { pts -> "$pts نقطة" },
 
-    settingsTitle = "الإعدادات",
-    signedInWithGoogleTitle = "مسجل الدخول بحساب Google",
-    connectGoogleTitle = "اربط حساب Google",
-    connectGoogleSubtitle = "اختر حساب Google على جهازك بنقرة واحدة لحفظ التقدم والمنافسة عالمياً",
-    languageSectionTitle = "اللغة",
-    languageSectionSubtitle = "اختر لغة اللعبة مع الحفاظ على كامل تقدمك",
-    arabicOptionLabel = "العربية",
-    englishOptionLabel = "English",
-    sensorySectionTitle = "إعدادات الصوت والاهتزاز",
-    soundTitle = "المؤثرات الصوتية",
-    soundSubtitle = "نغمات الأزرار والإجابات والفوز وفتح المستويات",
-    volumeTitle = "مستوى صوت المؤثرات",
-    musicTitle = "الموسيقى الخلفية",
-    musicSubtitle = "موسيقى محيطية غامضة هادئة أثناء اللعب",
-    musicVolumeTitle = "مستوى صوت الموسيقى",
-    hapticsTitle = "الاهتزاز",
-    hapticsSubtitle = "اهتزاز احترافي عند الأزرار والفوز وفتح الإنجازات",
-    timerTitle = "مؤقت العد التنازلي للسؤال",
-    timerSubtitle = "المدة المتاحة للإجابة عن كل تحدٍ",
-    profileSectionTitle = "ملف اللاعب",
-    offlineGuestSummary = "حساب ضيف محلي • العربية",
-    switchAccountButton = "تبديل الحساب / الملف الشخصي",
-    signOutButton = "تسجيل الخروج",
-    vaultProgressTitle = "تقدم الخزنة",
-    vaultProgressWarning = "إعادة التعيين تمسح سجل الأسئلة المعروضة والمجابة والجولات المكتملة والنقاط لهذا الملف لتبدأ من الجولة 1.",
-    resetProgressButton = "إعادة تعيين التقدم",
-    resetDialogTitle = "إعادة تعيين التقدم؟",
-    resetDialogBody = "سيؤدي هذا إلى مسح سجل الأسئلة المعروضة والمجابة والجولات المكتملة وأعلى نتيجة لهذا الحساب.",
-    resetConfirm = "إعادة تعيين",
-    cancelAction = "إلغاء",
-    aboutAppTitle = "حول تحدي العقول",
-    aboutAppBody = { total -> "تحدي العقول لعبة ذكاء متدرجة تضم $total سؤالاً فريداً باللغتين العربية والإنجليزية عبر 7 تصنيفات، مع نظام صارم لمنع تكرار الأسئلة ومزامنة سحابية ولوحة متصدرين عالمية." },
-    closeAction = "إغلاق",
+    settings = SettingsStrings(
+        settingsTitle = "الإعدادات",
+        signedInWithGoogleTitle = "مسجل الدخول بحساب Google",
+        connectGoogleTitle = "اربط حساب Google",
+        connectGoogleSubtitle = "اختر حساب Google على جهازك بنقرة واحدة لحفظ التقدم والمنافسة عالمياً",
+        languageSectionTitle = "اللغة",
+        languageSectionSubtitle = "اختر لغة اللعبة مع الحفاظ على كامل تقدمك",
+        arabicOptionLabel = "العربية",
+        englishOptionLabel = "English",
+        sensorySectionTitle = "إعدادات الصوت والاهتزاز",
+        soundTitle = "المؤثرات الصوتية",
+        soundSubtitle = "نغمات الأزرار والإجابات والفوز وفتح المستويات",
+        volumeTitle = "مستوى صوت المؤثرات",
+        musicTitle = "الموسيقى الخلفية",
+        musicSubtitle = "موسيقى محيطية غامضة هادئة أثناء اللعب",
+        musicVolumeTitle = "مستوى صوت الموسيقى",
+        hapticsTitle = "الاهتزاز",
+        hapticsSubtitle = "اهتزاز احترافي عند الأزرار والفوز وفتح الإنجازات",
+        timerTitle = "مؤقت العد التنازلي للسؤال",
+        timerSubtitle = "المدة المتاحة للإجابة عن كل تحدٍ",
+        profileSectionTitle = "ملف اللاعب",
+        offlineGuestSummary = "حساب ضيف محلي • العربية",
+        switchAccountButton = "تبديل الحساب / الملف الشخصي",
+        signOutButton = "تسجيل الخروج",
+        vaultProgressTitle = "تقدم الخزنة",
+        vaultProgressWarning = "إعادة التعيين تمسح سجل الأسئلة المعروضة والمجابة والجولات المكتملة والنقاط لهذا الملف لتبدأ من الجولة 1.",
+        resetProgressButton = "إعادة تعيين التقدم",
+        resetDialogTitle = "إعادة تعيين التقدم؟",
+        resetDialogBody = "سيؤدي هذا إلى مسح سجل الأسئلة المعروضة والمجابة والجولات المكتملة وأعلى نتيجة لهذا الحساب.",
+        resetConfirm = "إعادة تعيين",
+        cancelAction = "إلغاء",
+        aboutAppTitle = "حول تحدي العقول",
+        aboutAppBody = { total -> "تحدي العقول لعبة ذكاء متدرجة تضم $total سؤالاً فريداً باللغتين العربية والإنجليزية عبر 7 تصنيفات، مع نظام صارم لمنع تكرار الأسئلة ومزامنة سحابية ولوحة متصدرين عالمية." },
+        closeAction = "إغلاق"
+    ),
     coins = CoinStrings(
         currencyName = "العملات الذهبية",
         balanceLabel = "رصيد العملات",
@@ -991,8 +1139,9 @@ val EnglishAppStrings = AppStrings(
     googleSignInButton = "Sign in with Google",
     googleSignInSubtitle = "Pick your existing device account with one tap to join the leaderboard",
     googleSigningInLabel = "Connecting Google account...",
-    googleNoEligibleAccountError = "No eligible Google account was found for one-tap sign-in on this device. Make sure you're signed into a Google account with \"Sign-in prompts\" enabled in Google Account settings, or keep playing as Guest.",
+    googleNoEligibleAccountError = "No Google account is available for sign-in on this device. Make sure a Google account is added in device settings and Google Play services is up to date, then retry or continue as Guest.",
     googleSignInUnsupportedError = "Google Sign-In via Credential Manager is unavailable on this device. Please update Google Play services or continue as Guest.",
+    googleSignInRetryButton = "Retry",
     googleSyncBadge = "Synced with Google",
     localAccountBadge = "Saved Locally",
     guestLoginButton = "Continue as Guest",
@@ -1161,26 +1310,52 @@ val EnglishAppStrings = AppStrings(
     badgePodiumTitle = "Podium Champion",
     badgePodiumDesc = "Finish in the global Top 3 podium",
 
-    leaderboardTitle = "Leaderboard",
-    leaderboardAllTimeTab = "All-Time",
-    leaderboardWeeklyTab = "Weekly",
-    leaderboardMonthlyTab = "Monthly",
-    leaderboardWeeklyResetInfo = { days -> "Weekly board resets in ${days}d • Lifetime points never reset" },
-    leaderboardMonthlyResetInfo = { days -> "Monthly board resets in ${days}d • Lifetime points never reset" },
-    leaderboardAllTimeInfo = "Global Top 100 rankings • Real-time sync",
-    leaderboardAuthTitle = "Compete Globally",
-    leaderboardAuthBody = "Sign in with Google to appear on the worldwide Top 100 leaderboard, track your exact rank, and unlock ranking badges.",
-    leaderboardEmptyTitle = "No ranked rounds in this period yet",
-    leaderboardEmptyBody = "Complete one 10-question round to claim the #1 spot!",
-    leaderboardYourRankTitle = "Your Rank",
-    leaderboardOutsideTop100 = { rank -> "Your Rank #$rank (Outside Top 100)" },
-    leaderboardUnrankedBody = "Complete a round to get ranked",
-    leaderboardShortLevelXp = { level, xp -> "Lv.$level • $xp XP" },
-    leaderboardRetryButton = "Retry",
-    leaderboardRankNumber = { rank -> "#$rank" },
-    rankGoldLabel = "Gold",
-    rankSilverLabel = "Silver",
-    rankBronzeLabel = "Bronze",
+    leaderboard = LeaderboardStrings(
+        leaderboardTitle = "Leaderboard",
+        leaderboardAllTimeTab = "All-Time",
+        leaderboardWeeklyTab = "Weekly",
+        leaderboardMonthlyTab = "Monthly",
+        leaderboardWeeklyResetInfo = { days -> "Weekly board resets in ${days}d • Lifetime points never reset" },
+        leaderboardMonthlyResetInfo = { days -> "Monthly board resets in ${days}d • Lifetime points never reset" },
+        leaderboardAllTimeInfo = "Global Top 100 rankings • Real-time sync",
+        leaderboardAuthTitle = "Compete Globally",
+        leaderboardAuthBody = "Sign in with Google or verify your email to appear on the worldwide Top 100 leaderboard, track your exact rank, and unlock ranking badges.",
+        leaderboardEmptyTitle = "No ranked rounds in this period yet",
+        leaderboardEmptyBody = "Complete one 10-question round to claim the #1 spot!",
+        leaderboardYourRankTitle = "Your Rank",
+        leaderboardOutsideTop100 = { rank -> "Your Rank #$rank (Outside Top 100)" },
+        leaderboardUnrankedBody = "Complete a round to get ranked",
+        leaderboardShortLevelXp = { level, xp -> "Lv.$level • $xp XP" },
+        leaderboardRetryButton = "Retry",
+        leaderboardRankNumber = { rank -> "#$rank" },
+        rankGoldLabel = "Gold",
+        rankSilverLabel = "Silver",
+        rankBronzeLabel = "Bronze"
+    ),
+    emailVerify = EmailVerifyStrings(
+        leaderboardEmailSignInButton = "Sign in with Email",
+        emailVerifyDialogTitle = "Email Verification Sign-In",
+        emailVerifyDialogSubtitle = "Enter your email with no password required. We will send a secure Firebase verification link to unlock the Global Leaderboard.",
+        emailVerifyStepSentTitle = "Check Your Inbox",
+        emailVerifyStepSentBody = { email -> "We sent a secure verification link to:\n$email\nOpen it on this device, or copy and paste the link below." },
+        emailVerifySendButton = "Send Verification Link",
+        emailVerifySendingLabel = "Sending link...",
+        emailVerifyResendButton = "Resend Link",
+        emailVerifyResendCooldown = { seconds -> "Resend (${seconds}s)" },
+        emailVerifyPasteLinkLabel = "Verification Link",
+        emailVerifyPasteLinkHint = "Paste the https://... link from your email",
+        emailVerifyConfirmButton = "Verify & Enter",
+        emailVerifyVerifyingLabel = "Verifying...",
+        emailVerifyChangeEmailButton = "Change Email",
+        emailVerifyCloseButton = "Close",
+        emailVerifyLinkHintNote = "Passwordless • Verified emails link your Guest progress automatically.",
+        emailVerifyInvalidLinkError = "That verification link is invalid or expired. Please copy the full link from your email.",
+        emailVerifyProviderDisabledError = "Email link sign-in is not enabled in Firebase Console yet. Enable \"Email link (passwordless sign-in)\" under Authentication → Sign-in method → Email/Password.",
+        emailVerifyTooManyRequestsError = "Too many attempts. Please wait a moment and try again.",
+        emailVerifyNotVerifiedError = "This email address is not verified yet and cannot enter the Global Leaderboard.",
+        emailVerifyGenericError = "Could not complete email verification. Please check your connection and try again.",
+        emailVerifyGuestLinkNote = "Your existing Guest progress (points, coins, streaks, achievements, purchases, and history) will be transferred safely."
+    ),
 
     transferDialogTitle = "Transfer Guest Progress?",
     transferDialogBody = { rounds, score, xp, level ->
@@ -1207,39 +1382,41 @@ val EnglishAppStrings = AppStrings(
     roundHistoryMeta = { correct, wrong, streak -> "$correct correct • $wrong wrong • ${streak}x streak" },
     pointsSuffix = { pts -> "$pts pts" },
 
-    settingsTitle = "Settings",
-    signedInWithGoogleTitle = "Signed in with Google",
-    connectGoogleTitle = "Connect Google Account",
-    connectGoogleSubtitle = "Pick your Google account with one tap to sync & compete globally",
-    languageSectionTitle = "Language",
-    languageSectionSubtitle = "Switch between Arabic and English anytime without losing progress",
-    arabicOptionLabel = "العربية",
-    englishOptionLabel = "English",
-    sensorySectionTitle = "Audio & Vibration",
-    soundTitle = "Sound Effects",
-    soundSubtitle = "Click, answer, victory, level unlock, and achievement tones",
-    volumeTitle = "Sound Effects Volume",
-    musicTitle = "Background Music",
-    musicSubtitle = "Mysterious ambient brain-training soundtrack",
-    musicVolumeTitle = "Background Music Volume",
-    hapticsTitle = "Vibration",
-    hapticsSubtitle = "Distinct tactile feedback for taps, answers, and rewards",
-    timerTitle = "Question Countdown Timer",
-    timerSubtitle = "Seconds allowed per challenge",
-    profileSectionTitle = "Player Profile",
-    offlineGuestSummary = "Offline Guest Account • English (EN)",
-    switchAccountButton = "Switch Account / Profile",
-    signOutButton = "Sign Out",
-    vaultProgressTitle = "Vault Progress",
-    vaultProgressWarning = "Resetting clears your shown and answered question history, completed rounds, and scores so you can replay from Round 1.",
-    resetProgressButton = "Reset Progress",
-    resetDialogTitle = "Reset Progress?",
-    resetDialogBody = "This will erase your shown question history, completed rounds, and high score for this profile.",
-    resetConfirm = "Reset",
-    cancelAction = "Cancel",
-    aboutAppTitle = "About Brain Challenge",
-    aboutAppBody = { total -> "Brain Challenge is a progressive intelligence game with $total unique bilingual questions across 7 categories, zero-repeat history tracking, and real-time Google leaderboard sync." },
-    closeAction = "Close",
+    settings = SettingsStrings(
+        settingsTitle = "Settings",
+        signedInWithGoogleTitle = "Signed in with Google",
+        connectGoogleTitle = "Connect Google Account",
+        connectGoogleSubtitle = "Pick your Google account with one tap to sync & compete globally",
+        languageSectionTitle = "Language",
+        languageSectionSubtitle = "Switch between Arabic and English anytime without losing progress",
+        arabicOptionLabel = "العربية",
+        englishOptionLabel = "English",
+        sensorySectionTitle = "Audio & Vibration",
+        soundTitle = "Sound Effects",
+        soundSubtitle = "Click, answer, victory, level unlock, and achievement tones",
+        volumeTitle = "Sound Effects Volume",
+        musicTitle = "Background Music",
+        musicSubtitle = "Mysterious ambient brain-training soundtrack",
+        musicVolumeTitle = "Background Music Volume",
+        hapticsTitle = "Vibration",
+        hapticsSubtitle = "Distinct tactile feedback for taps, answers, and rewards",
+        timerTitle = "Question Countdown Timer",
+        timerSubtitle = "Seconds allowed per challenge",
+        profileSectionTitle = "Player Profile",
+        offlineGuestSummary = "Offline Guest Account • English (EN)",
+        switchAccountButton = "Switch Account / Profile",
+        signOutButton = "Sign Out",
+        vaultProgressTitle = "Vault Progress",
+        vaultProgressWarning = "Resetting clears your shown and answered question history, completed rounds, and scores so you can replay from Round 1.",
+        resetProgressButton = "Reset Progress",
+        resetDialogTitle = "Reset Progress?",
+        resetDialogBody = "This will erase your shown question history, completed rounds, and high score for this profile.",
+        resetConfirm = "Reset",
+        cancelAction = "Cancel",
+        aboutAppTitle = "About Brain Challenge",
+        aboutAppBody = { total -> "Brain Challenge is a progressive intelligence game with $total unique bilingual questions across 7 categories, zero-repeat history tracking, and real-time Google leaderboard sync." },
+        closeAction = "Close"
+    ),
     coins = CoinStrings(
         currencyName = "Gold Coins",
         balanceLabel = "Coin Balance",

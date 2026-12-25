@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.Timer
@@ -149,35 +150,37 @@ fun SettingsScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 8.dp)
                 ) {
-                    // Google Account Card — opens native Credential Manager account picker directly
+                    val startGoogleSignIn = {
+                        if (!isGoogleLoading) {
+                            googleError = null
+                            isGoogleLoading = true
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = { user ->
+                                    isGoogleLoading = false
+                                    onGoogleSignInSuccess(user)
+                                },
+                                onAuthError = { msg ->
+                                    isGoogleLoading = false
+                                    googleError = msg
+                                },
+                                scope = scope,
+                                onAuthCancelled = {
+                                    isGoogleLoading = false
+                                },
+                                noEligibleAccountMessage = strings.googleNoEligibleAccountError,
+                                unsupportedMessage = strings.googleSignInUnsupportedError
+                            )
+                        }
+                    }
+
+                    // Google Account Card — opens native Credential Manager account chooser directly
                     GlassSurfaceCard(
                         cornerRadius = 20.dp,
                         borderColor = if (isGoogle) CyanLogic.copy(alpha = 0.55f) else EmberOrange.copy(alpha = 0.45f),
                         glowAccent = if (isGoogle) CyanLogic else EmberOrange,
-                        onClick = if (isGoogleLoading) null else {
-                            {
-                                googleError = null
-                                isGoogleLoading = true
-                                onGoogleSignInClicked(
-                                    context = context,
-                                    credentialManager = credentialManager,
-                                    onAuthSuccess = { user ->
-                                        isGoogleLoading = false
-                                        onGoogleSignInSuccess(user)
-                                    },
-                                    onAuthError = { msg ->
-                                        isGoogleLoading = false
-                                        googleError = msg
-                                    },
-                                    scope = scope,
-                                    onAuthCancelled = {
-                                        isGoogleLoading = false
-                                    },
-                                    noEligibleAccountMessage = strings.googleNoEligibleAccountError,
-                                    unsupportedMessage = strings.googleSignInUnsupportedError
-                                )
-                            }
-                        },
+                        onClick = if (isGoogleLoading) null else startGoogleSignIn,
                         testTag = "settings_google_account_card",
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -242,12 +245,41 @@ fun SettingsScreen(
                                 )
                             }
                             if (googleError != null) {
-                                Text(
-                                    text = googleError!!,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = CrimsonWrong,
-                                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp)
-                                )
+                                Column(
+                                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = googleError!!,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = CrimsonWrong
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.End,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        TextButton(
+                                            onClick = startGoogleSignIn,
+                                            enabled = !isGoogleLoading,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("settings_google_retry_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                tint = StarlightWhite,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = strings.googleSignInRetryButton,
+                                                color = StarlightWhite,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
